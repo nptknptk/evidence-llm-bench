@@ -1,0 +1,3 @@
+include CONTRIBUTING.md SECURITY.md
+include examples/synthetic.json examples/scripted_predictions.jsonl examples/industrial.draft.json
+include tools/monitor_resources.py

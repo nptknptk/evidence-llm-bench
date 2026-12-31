@@ -7,8 +7,8 @@ from datetime import datetime
 # Keep the offset as text. Converting to UTC would accept answers that fail
 # an instruction to preserve the stated local time and offset.
 _TIMESTAMP = re.compile(
-    r"(?P<minute>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})"
-    r"(?::(?P<second>[0-9]{2}))?"
+    r"(?P<minute>[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9])"
+    r"(?::(?P<second>[0-5][0-9]))?"
     r"(?P<offset>Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?"
 )
 

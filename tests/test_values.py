@@ -29,6 +29,10 @@ class TimestampTests(TestCase):
             with self.subTest(value=value):
                 self.assertFalse(same_timestamp(expected, value))
 
+    def test_midnight_does_not_change_calendar_date(self):
+        self.assertFalse(same_timestamp("2030-01-01T24:00", "2030-01-02T00:00:00"))
+        self.assertTrue(same_timestamp("2030-01-02T00:00", "2030-01-02T00:00:00"))
+
     def test_malformed_timestamps_never_equivalent(self):
         for value in ("2030-02-29T12:00", "2030-01-01T24:00", "2030-01-01T12:61",
                       "2030-01-01T12:00+00:60", "2030-01-01T12:00-24:00", "x", ""):

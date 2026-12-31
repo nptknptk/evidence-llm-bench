@@ -113,7 +113,7 @@ match exactly. The option changes neither the dataset nor the prompt.
 | `2030-02-14T16:30:15+02:00` | `2030-02-14T16:30+02:00` | Fail | Fail |
 
 The rule accepts only omission or addition of zero seconds in valid
-`YYYY-MM-DDTHH:MM[:SS]` values with an identical offset suffix (none, `Z`,
+`YYYY-MM-DDTHH:MM[:SS]` values (hours 00–23, minutes and seconds 00–59) with an identical offset suffix (none, `Z`,
 or signed `HH:MM`). Select fields only if minute precision is appropriate.
 Unselected fields use strict matching. No time zone conversion, inferred
 offset, fuzzy match or model judge is involved. Incompatible gold values
