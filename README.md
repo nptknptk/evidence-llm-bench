@@ -105,7 +105,18 @@ created and trust. The final JSON records `config.restored_attempts`.
 ### Check the context window before inference
 
 Install the optional dependencies with `python -m pip install '.[tokens]'`.
-For a single model, add the following options with your actual context window.
+To estimate a request offline, use `validate` with the same prompt version
+and limits you intend to run. No model server is queried.
+
+```bash
+python -m evidence_bench validate --dataset examples/synthetic.json \
+  --prompt-version 2 --tokenizer /path/to/local/tokenizer \
+  --context-window 4096 --max-tokens 1024
+```
+
+`token_budget.min_remaining` is the smallest number of tokens left after
+reserving the output across all cases. With no tokenizer the budget is null.
+For a single model, pass the same options to `run` with your actual window.
 
 ```sh
 --tokenizer /path/to/local/tokenizer --context-window 4096 --max-tokens 1024

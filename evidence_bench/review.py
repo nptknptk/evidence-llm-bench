@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .core import PROMPT_VERSION, prompt
+from .core import PROMPT_VERSION, prompt_digest
 from .files import atomic_write
 
 
@@ -37,7 +37,7 @@ def worksheet(cases, digest):
     return "\n\n".join(blocks) + "\n"
 
 
-def validation_summary(cases, digest, sheet=None, version=PROMPT_VERSION):
+def validation_summary(cases, digest, prompts, budget, sheet=None, version=PROMPT_VERSION):
     if sheet is not None:
         if sheet.exists():
             raise ValueError(
@@ -51,6 +51,8 @@ def validation_summary(cases, digest, sheet=None, version=PROMPT_VERSION):
         "document_count": sum(len(c["documents"]) for c in cases),
         "pending_review": pending,
         "prompt_version": version,
+        "prompts_sha256": prompt_digest(prompts),
+        "token_budget": budget,
         "ready_to_run": pending == 0,
-        "max_prompt_chars": max(sum(len(m["content"]) for m in prompt(c, version)) for c in cases),
+        "max_prompt_chars": max(sum(len(m["content"]) for m in msgs) for msgs in prompts.values()),
     }

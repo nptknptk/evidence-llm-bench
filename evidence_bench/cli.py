@@ -17,9 +17,9 @@ import urllib.request
 from pathlib import Path
 
 from . import __version__
-from .budget import check_budget
+from .budget import prepare_prompts
 from .checkpoint import progress
-from .core import PROMPT_VERSION, PROMPT_VERSIONS, load_dataset, prompt, prompt_digest, summarize
+from .core import PROMPT_VERSION, PROMPT_VERSIONS, load_dataset, prompt_digest, summarize
 from .files import atomic_write, check_output, parse_json_strict
 from .records import compare, make_row, offline
 from .report import render_html
@@ -121,22 +121,10 @@ def run(args, cases, digest=None):
     endpoint = check_endpoint(args.base_url, args.allow_remote)
     if any(not m.strip() for m in args.model) or len(set(args.model)) != len(args.model):
         raise ValueError("model names must be nonempty and distinct")
-    if (
-        args.repeats < 1
-        or args.max_chars < 1
-        or args.max_tokens < 1
-        or args.timeout <= 0
-        or not math.isfinite(args.timeout)
-    ):
-        raise ValueError("repeats, max-chars, max-tokens and timeout must be positive")
+    if args.repeats < 1 or args.timeout <= 0 or not math.isfinite(args.timeout):
+        raise ValueError("repeats and timeout must be positive")
     version = getattr(args, "prompt_version", PROMPT_VERSION)
-    prompts = {c["id"]: prompt(c, version) for c in cases}
-    for cid, msgs in prompts.items():
-        if sum(len(m["content"]) for m in msgs) > args.max_chars:
-            raise ValueError(
-                f"{cid}: oversize prompt; refusing to truncate or run a partial comparison"
-            )
-    budget = check_budget(args, prompts)
+    prompts, budget = prepare_prompts(args, cases)
     key_env = args.api_key_env
     if key_env is None and urllib.parse.urlsplit(endpoint).hostname not in LOOPBACK:
         key_env = "OPENAI_API_KEY"
@@ -183,13 +171,26 @@ def run(args, cases, digest=None):
     return rows, config
 
 
+def _prompt_options(parser):
+    parser.add_argument(
+        "--prompt-version",
+        choices=PROMPT_VERSIONS,
+        default=PROMPT_VERSION,
+        help="1: original (default), 2: explicit output conventions",
+    )
+    parser.add_argument("--max-tokens", type=int, default=1024, help="Reserved output tokens")
+    parser.add_argument("--tokenizer", type=Path, help="Local Hugging Face tokenizer directory")
+    parser.add_argument("--context-window", type=int, help="Total input and output tokens")
+    parser.add_argument("--max-chars", type=int, default=24000)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="evidence-bench", description=__doc__)
     subs = parser.add_subparsers(dest="command", required=True)
     validate = subs.add_parser(
         "validate", help="Check annotations offline, optionally prepare blind review"
     )
-    validate.add_argument("--prompt-version", choices=PROMPT_VERSIONS, default=PROMPT_VERSION)
+    _prompt_options(validate)
     validate.add_argument("--dataset", type=Path, required=True)
     validate.add_argument(
         "--allow-drafts", action="store_true", help="Check explicitly unapproved cases too"
@@ -222,12 +223,7 @@ def main(argv=None):
             help="Include model answers; can contain private text",
         )
         if name == "run":
-            sub.add_argument(
-                "--prompt-version",
-                choices=PROMPT_VERSIONS,
-                default=PROMPT_VERSION,
-                help="1: original (default), 2: explicit output conventions",
-            )
+            _prompt_options(sub)
             sub.add_argument("--checkpoint", type=Path, help="Local SQLite progress file (private)")
             sub.add_argument(
                 "--resume", action="store_true", help="Continue the specified checkpoint"
@@ -240,12 +236,6 @@ def main(argv=None):
                 help="Exact server model ID; repeat for comparisons",
             )
             sub.add_argument("--repeats", type=int, default=3)
-            sub.add_argument("--max-tokens", type=int, default=1024)
-            sub.add_argument(
-                "--tokenizer", type=Path, help="Local Hugging Face tokenizer directory"
-            )
-            sub.add_argument("--context-window", type=int, help="Total input and output tokens")
-            sub.add_argument("--max-chars", type=int, default=24000)
             sub.add_argument("--timeout", type=float, default=180)
             sub.add_argument(
                 "--api-key-env",
@@ -279,11 +269,14 @@ def main(argv=None):
     try:
         if args.command == "validate":
             cases, digest = load_dataset(args.dataset, allow_drafts=args.allow_drafts)
+            prompts, budget = prepare_prompts(args, cases)
             if args.review_sheet:
                 check_output(args.review_sheet, [args.dataset])
             print(
                 json.dumps(
-                    validation_summary(cases, digest, args.review_sheet, args.prompt_version),
+                    validation_summary(
+                        cases, digest, prompts, budget, args.review_sheet, args.prompt_version
+                    ),
                     indent=2,
                 )
             )
