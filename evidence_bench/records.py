@@ -35,6 +35,7 @@ def make_row(
     }
     if transport_error:
         row["error"] = transport_error
+        row["schema_issue"] = None
         row["failure_reasons"] = [transport_error]
     return row
 

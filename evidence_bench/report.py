@@ -21,6 +21,18 @@ for (const button of filters) button.addEventListener('click', () => {
 });"""
 
 _REASONS = {
+    "answer_shape": ("Expected found, value and quotes", "Нужны поля found, value и quotes"),
+    "found_not_boolean": ("Expected boolean found", "Поле found должно быть логическим"),
+    "quotes_not_array": ("Expected an array of quotes", "Нужен массив цитат"),
+    "missing_value": ("Missing string value", "Нет строкового значения"),
+    "missing_quotes": ("Missing quotes", "Нет цитат"),
+    "quote_shape": ("Invalid quote structure", "Нарушена структура цитаты"),
+    "absent_with_value": ("Value must be null when absent", "При found=false указано значение"),
+    "absent_with_quotes": ("Quotes must be empty when absent", "При found=false указаны цитаты"),
+    "unknown_document": ("Unknown document", "Нет такого документа"),
+    "invalid_paragraph": ("Unknown paragraph", "Нет такого абзаца"),
+    "text_not_in_paragraph": ("Text missing from paragraph", "Цитаты нет в этом абзаце"),
+    "length": ("Output limit reached", "Исчерпан лимит ответа"),
     "datetime_format": ("Zero seconds", "Нулевые секунды"),
     "invalid_quote": ("Invalid quote", "Цитата не найдена"),
     "incomplete_evidence": ("Incomplete evidence", "Неполное подтверждение"),
@@ -294,6 +306,13 @@ def render_html(report: dict, language: str = "en") -> str:
             badges.append(f'<span class="result"><strong>{name}</strong>{marker}</span>')
             for row in batch:
                 reasons = row["failure_reasons"] or [row["decision"]]
+                if row.get("schema_issue"):
+                    reasons = [row["schema_issue"]]
+                if row.get("quote_issues"):
+                    reasons = [r for r in reasons if r != "invalid_quote"]
+                    reasons.extend(sorted({q["reason"] for q in row["quote_issues"]}))
+                if row.get("finish_reason") == "length":
+                    reasons = [*reasons, "length"]
                 explanation = ", ".join(escape(_REASONS.get(r, (r, r))[ru]) for r in reasons)
                 valid = (
                     f"{row['quote_valid']}/{row['quote_total']}"

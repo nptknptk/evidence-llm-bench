@@ -174,6 +174,12 @@ two values cannot be compared. `equivalent_decision` still requires all
 evidence. Multiple `failure_reasons` can apply to one attempt, so their
 counts need not add up to the number of failed attempts.
 
+`schema_issue` pinpoints the first schema violation, including an unexpected
+value or quote when `found` is false. Invalid citations have a zero-based
+index and a reason in `quote_issues`. Neither diagnostic needs the answer
+text in the report. `length_stops` counts attempts where the server returned
+`finish_reason = "length"`. It does not change the score.
+
 ## Metrics
 
 | Metric | Definition |

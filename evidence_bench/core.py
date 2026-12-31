@@ -22,19 +22,32 @@ def normalize(s: str) -> str:
     return " ".join(unicodedata.normalize("NFC", s).split())
 
 
-def quote_valid(q: object, docs: dict[str, list[str]]) -> bool:
-    if not isinstance(q, dict) or set(q) != {"document_id", "paragraph", "text"}:
-        return False
-    doc, idx, txt = q["document_id"], q["paragraph"], q["text"]
+def _quote_shape(q: object) -> bool:
     return (
-        isinstance(doc, str)
-        and doc in docs
-        and type(idx) is int
-        and 0 <= idx < len(docs[doc])
-        and isinstance(txt, str)
-        and bool(normalize(txt))
-        and normalize(txt) in normalize(docs[doc][idx])
+        isinstance(q, dict)
+        and set(q) == {"document_id", "paragraph", "text"}
+        and isinstance(q["document_id"], str)
+        and type(q["paragraph"]) is int
+        and isinstance(q["text"], str)
+        and bool(normalize(q["text"]))
     )
+
+
+def quote_issue(q: object, docs: dict[str, list[str]]) -> str | None:
+    if not _quote_shape(q):
+        return "quote_shape"
+    doc, idx, txt = q["document_id"], q["paragraph"], q["text"]
+    if doc not in docs:
+        return "unknown_document"
+    if not 0 <= idx < len(docs[doc]):
+        return "invalid_paragraph"
+    if normalize(txt) not in normalize(docs[doc][idx]):
+        return "text_not_in_paragraph"
+    return None
+
+
+def quote_valid(q: object, docs: dict[str, list[str]]) -> bool:
+    return quote_issue(q, docs) is None
 
 
 def documents(case: dict) -> dict[str, list[str]]:
@@ -100,24 +113,30 @@ def load_dataset(path: Path, *, allow_drafts: bool = False) -> tuple[list[dict],
     return cases, hashlib.sha256(raw).hexdigest()
 
 
-def valid_answer(a: object) -> bool:
+def schema_issue(a: object) -> str | None:
+    """Return a fixed diagnostic code, never free text from the response."""
     if not isinstance(a, dict) or set(a) != {"found", "value", "quotes"}:
-        return False
-    if type(a["found"]) is not bool or not isinstance(a["quotes"], list):
-        return False
+        return "answer_shape"
+    if type(a["found"]) is not bool:
+        return "found_not_boolean"
+    if not isinstance(a["quotes"], list):
+        return "quotes_not_array"
     if a["found"]:
-        if not isinstance(a["value"], str) or not normalize(a["value"]) or not a["quotes"]:
-            return False
-        return all(
-            isinstance(q, dict)
-            and set(q) == {"document_id", "paragraph", "text"}
-            and isinstance(q["document_id"], str)
-            and type(q["paragraph"]) is int
-            and isinstance(q["text"], str)
-            and bool(normalize(q["text"]))
-            for q in a["quotes"]
-        )
-    return a["value"] is None and not a["quotes"]
+        if not isinstance(a["value"], str) or not normalize(a["value"]):
+            return "missing_value"
+        if not a["quotes"]:
+            return "missing_quotes"
+        if not all(_quote_shape(q) for q in a["quotes"]):
+            return "quote_shape"
+    elif a["value"] is not None:
+        return "absent_with_value"
+    elif a["quotes"]:
+        return "absent_with_quotes"
+    return None
+
+
+def valid_answer(a: object) -> bool:
+    return schema_issue(a) is None
 
 
 def prompt(case: dict, version: str = PROMPT_VERSION) -> list[dict]:
@@ -169,8 +188,14 @@ def score(case: dict, answer: object, *, datetime_fields=frozenset()) -> dict:
         "evidence_total": len(gold["quotes"]),
         "error": None,
     }
-    out.update(equivalent_decision="error", value_match=None, failure_reasons=[])
-    if not valid_answer(answer):
+    out.update(
+        equivalent_decision="error",
+        value_match=None,
+        failure_reasons=[],
+        schema_issue=schema_issue(answer),
+        quote_issues=[],
+    )
+    if out["schema_issue"] is not None:
         out["failure_reasons"] = ["invalid_answer_schema"]
         out["error"] = "invalid_answer_schema"
         return out
@@ -184,7 +209,11 @@ def score(case: dict, answer: object, *, datetime_fields=frozenset()) -> dict:
         return out
     qs = answer["quotes"]
     docs = documents(case)
-    valid = [quote_valid(q, docs) for q in qs]
+    issues = [quote_issue(q, docs) for q in qs]
+    valid = [issue is None for issue in issues]
+    out["quote_issues"] = [
+        {"index": i, "reason": issue} for i, issue in enumerate(issues) if issue is not None
+    ]
     covered = sum(
         any(
             ok
@@ -255,6 +284,8 @@ def summarize(rows: list[dict]) -> list[dict]:
         decisions = Counter(r["decision"] for r in rs)
         equivalent = Counter(r.get("equivalent_decision", r["decision"]) for r in rs)
         reasons = Counter(reason for r in rs for reason in r.get("failure_reasons", ()))
+        schema_issues = Counter(r["schema_issue"] for r in rs if r.get("schema_issue"))
+        quote_issues = Counter(issue["reason"] for r in rs for issue in r.get("quote_issues", ()))
         valid = [r for r in rs if r["decision"] != "error"]
         # Presence decision metrics use parsed responses; errors are separate and penalize overall accuracy.
         tp = sum(r["expected_found"] and r["predicted_found"] is True for r in valid)
@@ -269,6 +300,9 @@ def summarize(rows: list[dict]) -> list[dict]:
                 "equivalent_accuracy": ratio(equivalent["correct"] + equivalent["absent"], len(rs)),
                 "format_only": equivalent["correct"] - decisions["correct"],
                 "failure_counts": dict(sorted(reasons.items())),
+                "schema_issue_counts": dict(sorted(schema_issues.items())),
+                "quote_issue_counts": dict(sorted(quote_issues.items())),
+                "length_stops": sum(r.get("finish_reason") == "length" for r in rs),
                 "errors": decisions["error"],
                 "decisions": {
                     d: decisions[d] for d in ("correct", "absent", "wrong", "missed", "error")
