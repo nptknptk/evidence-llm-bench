@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .files import atomic_write, check_output, parse_json_strict
 from .budget import check_budget
+from .checkpoint import progress
 from .values import datetime_fields
 from . import __version__
 from .core import load_dataset, prompt, summarize, PROMPT_VERSION
@@ -88,7 +89,16 @@ def check_endpoint(base, allow_remote):
     return base.rstrip("/") + "/chat/completions"
 
 
-def run(args, cases):
+def schedule(models, cases, repeats):
+    for repeat in range(repeats):
+        start = repeat % len(models)
+        order = models[start:] + models[:start]
+        for case in cases:
+            for model in order:
+                yield repeat, case, model
+
+
+def run(args, cases, digest=None):
     fields = datetime_fields(cases, getattr(args, "datetime_field", None))
     endpoint = check_endpoint(args.base_url, args.allow_remote)
     if any(not m.strip() for m in args.model) or len(set(args.model)) != len(args.model):
@@ -104,23 +114,31 @@ def run(args, cases):
     if key_env is None and urllib.parse.urlsplit(endpoint).hostname not in LOOPBACK:
         key_env = "OPENAI_API_KEY"
     api_key = os.environ.get(key_env) if key_env else None
-    rows = []
-    for repeat in range(args.repeats):
-        order = args.model[repeat % len(args.model):] + args.model[:repeat % len(args.model)]
-        for c in cases:
-            for model in order:
-                started = utc_now()
-                answer, error, elapsed, usage, finish = call_model(
-                    endpoint, model, prompts[c["id"]], args.max_tokens, args.timeout, api_key)
-                row = make_row(c,model,repeat,answer,elapsed,error,usage,finish,fields=fields)
-                row["started_utc"] = started
-                if args.include_answers:
-                    row["answer"] = answer
-                rows.append(row)
-                print(f"{model} | {c['id']} | {row['decision']}",file=sys.stderr)
-    return rows, {"mode":"live", "models":args.model,"endpoint":endpoint,"repeats":args.repeats,
-                  "token_budget":budget,"temperature":0,"max_tokens":args.max_tokens,"max_chars":args.max_chars,
-                  "timeout_seconds":args.timeout, "model_notes":args.model_notes}
+    config = {
+        "mode": "live", "models": args.model, "endpoint": endpoint, "repeats": args.repeats,
+        "token_budget": budget, "temperature": 0, "max_tokens": args.max_tokens,
+        "max_chars": args.max_chars, "timeout_seconds": args.timeout, "model_notes": args.model_notes,
+        "datetime_fields": sorted(fields),
+    }
+    plan = schedule(args.model, cases, args.repeats)
+    with progress(args.checkpoint, args.resume, config, digest, args.include_answers, plan) as (rows, save):
+        if save is not None:
+            config["restored_attempts"] = len(rows)
+        for repeat, case, model in plan:
+            started = utc_now()
+            answer, error, elapsed, usage, finish = call_model(
+                endpoint, model, prompts[case["id"]], args.max_tokens, args.timeout, api_key)
+            row = make_row(case, model, repeat, answer, elapsed, error, usage, finish, fields=fields)
+            row["started_utc"] = started
+            if args.include_answers:
+                row["answer"] = answer
+            if save is not None:
+                save(len(rows), row)
+            rows.append(row)
+            result = row["error"] or row["decision"]
+            suffix = " (length)" if finish == "length" else ""
+            print(f"{model} | {case['id']} | {result}{suffix}", file=sys.stderr)
+    return rows, config
 
 
 def main(argv=None):
@@ -144,6 +162,8 @@ def main(argv=None):
                          help="Also score omitted zero seconds for this exact field (repeatable)")
         sub.add_argument("--include-answers",action="store_true",help="Include model answers; can contain private text")
         if name == "run":
+            sub.add_argument("--checkpoint", type=Path, help="Local SQLite progress file (private)")
+            sub.add_argument("--resume", action="store_true", help="Continue the specified checkpoint")
             sub.add_argument("--base-url",default="http://127.0.0.1:1234/v1")
             sub.add_argument("--model",action="append",required=True,help="Exact server model ID; repeat for comparisons")
             sub.add_argument("--repeats",type=int,default=3)
@@ -171,6 +191,9 @@ def main(argv=None):
             print(json.dumps(validation_summary(cases, digest, args.review_sheet), indent=2))
             return 0
         inputs = [args.dataset]
+        if args.command == "run" and args.checkpoint:
+            check_output(args.checkpoint, inputs)
+            inputs.append(args.checkpoint)
         if args.command == "score":
             inputs.append(args.predictions)
         elif args.command == "compare":
@@ -181,7 +204,7 @@ def main(argv=None):
             check_output(args.html, [*inputs, args.output])
         cases,digest = load_dataset(args.dataset)
         if args.command == "run":
-            rows, config = run(args, cases)
+            rows, config = run(args, cases, digest)
         elif args.command == "score":
             rows, config = offline(args, cases)
         else:
@@ -196,6 +219,9 @@ def main(argv=None):
         atomic_write(args.output, json.dumps(report,indent=2,ensure_ascii=False,allow_nan=False)+"\n")
         print(json.dumps(report["summary"],indent=2,ensure_ascii=False,allow_nan=False))
         return 0
+    except KeyboardInterrupt:
+        print("Interrupted.", file=sys.stderr)
+        return 130
     except (ValueError,OSError) as exc:
         print(f"Error: {exc}",file=sys.stderr)
         return 2

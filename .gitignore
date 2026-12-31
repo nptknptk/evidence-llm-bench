@@ -8,3 +8,9 @@ reports/
 dist/
 build/
 .pytest_cache/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+.coverage
+.ruff_cache/

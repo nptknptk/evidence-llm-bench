@@ -45,6 +45,22 @@ atomically replaced after successful scoring.
 
 Optional install: `python -m pip install .`, then use `evidence-bench` instead of `python -m evidence_bench`.
 
+### Resume an interrupted run
+
+Add `--checkpoint reports/experiment.sqlite` to a new `run` command.
+To continue, repeat the same command with `--resume`. Each completed
+attempt is committed locally, including model errors. A request still
+in flight at interruption may run again. Reusing an existing checkpoint
+without `--resume` fails before inference.
+
+Use a separate local file for each experiment. Resume checks the dataset
+hash, benchmark and prompt versions, request settings, models and order,
+model notes, scoring fields and answer policy. It cannot detect an
+unreported backend change. Previously recorded timings are preserved,
+so document any restart or warm-up differences. The checkpoint follows
+`--include-answers` and may contain private data. Only resume files you
+created and trust. The final JSON records `config.restored_attempts`.
+
 ### Check the context window before inference
 
 Install the optional dependencies with `python -m pip install '.[tokens]'`.
