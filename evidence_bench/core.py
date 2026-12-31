@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .files import parse_json_strict
 from .resources import summarize_resources
-from .values import same_timestamp
+from .values import same_range, same_timestamp
 
 PROMPT_VERSION = "1"
 PROMPT_VERSIONS = (PROMPT_VERSION, "2")
@@ -196,7 +196,9 @@ def _alignment(claims, valid, gold):
     return len(covered), supporting, len(unique)
 
 
-def score(case: dict, answer: object, *, datetime_fields=frozenset()) -> dict:
+def score(
+    case: dict, answer: object, *, datetime_fields=frozenset(), integer_range_fields=frozenset()
+) -> dict:
     gold = case["gold"]
     out = {
         "expected_found": gold["found"],
@@ -249,6 +251,9 @@ def score(case: dict, answer: object, *, datetime_fields=frozenset()) -> dict:
     elif case["field"] in datetime_fields and same_timestamp(expected, actual):
         out["value_match"] = "equivalent"
         reasons.append("datetime_format")
+    elif case["field"] in integer_range_fields and same_range(expected, actual):
+        out["value_match"] = "equivalent"
+        reasons.append("integer_range_format")
     else:
         out["value_match"] = "different"
         reasons.append("value_mismatch")

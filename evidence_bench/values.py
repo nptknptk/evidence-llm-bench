@@ -30,20 +30,46 @@ def same_timestamp(expected: str, actual: str) -> bool:
     return key is not None and key == timestamp_key(actual)
 
 
-def datetime_fields(cases: list[dict], names: list[str] | None) -> frozenset[str]:
+_INTEGER = r"(?:0|[+-]?[1-9][0-9]*)"
+_RANGE = re.compile(rf"({_INTEGER})\.\.({_INTEGER})")
+
+
+def range_key(text: str) -> tuple[str, str] | None:
+    match = _RANGE.fullmatch(text)
+    if not match:
+        return None
+    return match[1].removeprefix("+"), match[2].removeprefix("+")
+
+
+def same_range(expected: str, actual: str) -> bool:
+    key = range_key(expected)
+    return key is not None and key == range_key(actual)
+
+
+def _checked_fields(cases, names, name, key):
     """Fail on misspellings or an incompatible gold value before sending requests."""
     fields = frozenset(names or ())
     if not fields:
         return fields
     unknown = fields.difference(case["field"] for case in cases)
     if unknown:
-        raise ValueError(f"Unknown --datetime-field: {sorted(unknown)}")
+        raise ValueError(f"Unknown --{name}-field: {sorted(unknown)}")
     for case in cases:
         gold = case["gold"]
-        if (
-            case["field"] in fields
-            and gold["found"]
-            and timestamp_key(gold["value"].strip()) is None
-        ):
-            raise ValueError(f"{case['id']}: gold is not a supported date-time")
+        if case["field"] in fields and gold["found"] and key(gold["value"].strip()) is None:
+            raise ValueError(f"{case['id']}: gold is not a supported {name}")
     return fields
+
+
+def datetime_fields(cases: list[dict], names: list[str] | None) -> frozenset[str]:
+    return _checked_fields(cases, names, "datetime", timestamp_key)
+
+
+def scoring_fields(args, cases):
+    dates = datetime_fields(cases, getattr(args, "datetime_field", None))
+    ranges = _checked_fields(
+        cases, getattr(args, "integer_range_field", None), "integer-range", range_key
+    )
+    if dates.intersection(ranges):
+        raise ValueError("Choose only one rule for each field")
+    return dates, ranges

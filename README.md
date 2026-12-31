@@ -183,7 +183,7 @@ Each case has a unique ID, field, extraction instruction, ordered paragraphs wit
 
 An absent field has `{"found": false, "value": null, "quotes": []}`. Approve each case only after a human has independently checked the full source, revision and annotations. Do not treat previous model results as gold. The runner validates all annotations, sends only task and document text to the model, and refuses oversize prompts instead of silently truncating context. Character cap is not a token cap; check each server's actual context window separately.
 
-## Strict and equivalent date-time scores
+## Strict scoring and optional format rules
 
 The original `decision` and `accuracy` always use strict matching. Add
 `--datetime-field deadline --datetime-field "срок подачи"` to `run` or `score`
@@ -199,10 +199,19 @@ match exactly. The option changes neither the dataset nor the prompt.
 The rule accepts only omission or addition of zero seconds in valid
 `YYYY-MM-DDTHH:MM[:SS]` values (hours 00–23, minutes and seconds 00–59) with an identical offset suffix (none, `Z`,
 or signed `HH:MM`). Select fields only if minute precision is appropriate.
+For an integer pair written as `min..max`, add
+`--integer-range-field "температурный диапазон"` to ignore a leading
+plus sign on a positive integer only. For example, `-20..+55` and
+`-20..55` match under this rule. Negative signs, digit sequences, order,
+units and separator changes are never ignored. Leading zeroes, signed
+zero, decimals and unit suffixes are outside this rule. This is a separate
+opt-in suggested by a development run. Set and disclose the rules **before**
+evaluating new models. Report exploratory rescoring separately.
+
 Unselected fields use strict matching. No time zone conversion, inferred
 offset, fuzzy match or model judge is involved. Incompatible gold values
 stop the run before inference. The selected fields are saved in
-`config.datetime_fields`.
+`config.datetime_fields` and `config.integer_range_fields`.
 
 `value_match` is `exact`, `equivalent`, `different`, or null when the
 two values cannot be compared. `equivalent_decision` still requires all
@@ -220,7 +229,7 @@ text in the report. `length_stops` counts attempts where the server returned
 | Metric | Definition |
 |---|---|
 | Strict accuracy | Correct present answers **and** correct absence / all attempts, including errors |
-| Equivalent accuracy | Same denominator and evidence rules, allowing only the selected date-time equivalence |
+| Equivalent accuracy | Same denominator and evidence rules, allowing only the selected format rules |
 | Format only | Strict failures that pass the second score with no other changes |
 | Presence precision/recall (parsed) | Binary found/not-found, restricted to schema-valid responses; errors reported separately |
 | Quote validity | Share of claimed quotes that are substrings of the specified paragraph after NFC and whitespace normalization |

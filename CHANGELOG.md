@@ -7,7 +7,8 @@
 - Preserve the original prompt by default. Select experimental prompt 2
   explicitly. Record a digest of the rendered requests in live reports.
 - Keep strict accuracy unchanged and add a separate, field-specific
-  equivalence rule for ISO date-times with omitted zero seconds.
+  score for omitted zero seconds in ISO date-times or optional positive
+  signs in integer ranges.
 - Measure evidence precision on distinct citations. Report schema problems,
   invalid quote locations, incomplete evidence and server length stops.
 - Re-score compatible saved live reports with `compare`. Check the dataset

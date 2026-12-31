@@ -33,6 +33,7 @@ _REASONS = {
     "invalid_paragraph": ("Unknown paragraph", "Нет такого абзаца"),
     "text_not_in_paragraph": ("Text missing from paragraph", "Цитаты нет в этом абзаце"),
     "length": ("Output limit reached", "Исчерпан лимит ответа"),
+    "integer_range_format": ("Optional plus sign", "Знак плюса в диапазоне"),
     "datetime_format": ("Zero seconds", "Нулевые секунды"),
     "invalid_quote": ("Invalid quote", "Цитата не найдена"),
     "incomplete_evidence": ("Incomplete evidence", "Неполное подтверждение"),
@@ -134,13 +135,21 @@ def render_html(report: dict, language: str = "en") -> str:
 <main><section><h1>{heading}</h1>
 <p>{mode} · {t("Cases", "Заданий")} {report["case_count"]} · {t("Repeats", "Повторов")} {cfg["repeats"]} · {t("Attempts", "Попыток")} {len(report["rows"])}</p>'''
     ]
-    enabled = bool(cfg.get("datetime_fields"))
+    dates = bool(cfg.get("datetime_fields"))
+    ranges = bool(cfg.get("integer_range_fields"))
+    enabled = dates or ranges
+    rules = []
+    if dates:
+        rules.append(t("zero seconds in dates", "нулевые секунды в датах"))
+    if ranges:
+        rules.append(t("a plus sign on positive bounds", "плюс у положительных границ диапазона"))
     if enabled:
+        policy = t(" and ", " и ").join(rules)
         page.append(
             "<p>"
             + t(
-                "The second score allows omitted zero seconds for selected fields. Both scores require the same evidence.",
-                "Вторая оценка допускает пропуск нулевых секунд в выбранных полях. Требования к цитатам одинаковы.",
+                f"The second score allows omitting {policy} in selected fields. Evidence requirements stay the same.",
+                f"Во второй оценке можно опустить {policy} в выбранных полях. Требования к цитатам одинаковы.",
             )
             + "</p>"
         )
@@ -161,7 +170,7 @@ def render_html(report: dict, language: str = "en") -> str:
         equivalent = ""
         if enabled:
             equivalent = (
-                f"<span>{t('With date rule', 'С поправкой на формат')}<strong>"
+                f"<span>{t('With format rules', 'С поправкой на формат')}<strong>"
                 f"{counts['pass'] + counts['format']}/{n} · {pct(s['equivalent_accuracy'])}</strong></span>"
             )
         page.append(
@@ -364,12 +373,20 @@ def render_html(report: dict, language: str = "en") -> str:
     page.append(f"<b>Evidence LLM Bench {escape(report['benchmark_version'])}</b>")
     if report["prompt_version"]:
         page.append(f" · {t('Prompt', 'Запрос')} v{escape(report['prompt_version'])}")
-    if enabled:
+    if dates:
         page.append(
             "<p>"
             + t("Date-time fields", "Поля даты и времени")
             + " · "
             + escape(", ".join(cfg["datetime_fields"]))
+            + "</p>"
+        )
+    if ranges:
+        page.append(
+            "<p>"
+            + t("Integer ranges", "Целочисленные диапазоны")
+            + " · "
+            + escape(", ".join(cfg["integer_range_fields"]))
             + "</p>"
         )
     if "temperature" in cfg:

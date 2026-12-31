@@ -122,3 +122,62 @@ class RepresentationTests(TestCase):
             )
             self.assertEqual(rc, 2)
         call.assert_not_called()
+
+
+class RangeTests(TestCase):
+    def test_only_optional_positive_signs(self):
+        from evidence_bench.values import same_range
+
+        self.assertTrue(same_range("-20..+55", "-20..55"))
+        self.assertTrue(same_range("4..9", "+4..+9"))
+        for candidate in (
+            "20..55",
+            "-20..-55",
+            "-20..055",
+            "-20..55.0",
+            "55..-20",
+            "-20.. 55",
+            "-20..+54",
+            "-20...55",
+            "-20..55 °C",
+            "−20..55",
+        ):
+            with self.subTest(candidate=candidate):
+                self.assertFalse(same_range("-20..+55", candidate))
+        self.assertFalse(same_range("0..5", "-0..5"))
+        self.assertFalse(same_range("malformed", "malformed"))
+
+    def test_requires_named_field_and_all_evidence(self):
+        case = load_dataset(DATA)[0][-1]
+        answer = deepcopy(case["gold"])
+        answer["value"] = "-20..55"
+        self.assertEqual(score(case, answer)["equivalent_decision"], "wrong")
+        selected = {case["field"]}
+        for valid in (True, False):
+            if not valid:
+                answer["quotes"][0]["text"] = "only a fragment"
+            result = score(case, answer, integer_range_fields=selected)
+            self.assertEqual(result["decision"], "wrong")
+            self.assertEqual(result["value_match"], "equivalent")
+            self.assertIn("integer_range_format", result["failure_reasons"])
+            self.assertEqual(result["equivalent_decision"], "correct" if valid else "wrong")
+
+    @patch("evidence_bench.cli.call_model")
+    def test_incompatible_range_rule(self, call):
+        self.assertEqual(
+            main(
+                [
+                    "run",
+                    "--dataset",
+                    str(DATA),
+                    "--output",
+                    "unused.json",
+                    "--model",
+                    "m",
+                    "--integer-range-field",
+                    "deadline",
+                ]
+            ),
+            2,
+        )
+        call.assert_not_called()

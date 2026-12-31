@@ -24,7 +24,7 @@ from .files import atomic_write, check_output, parse_json_strict
 from .records import compare, make_row, offline
 from .report import render_html
 from .review import validation_summary
-from .values import datetime_fields
+from .values import scoring_fields
 
 
 def utc_now():
@@ -117,7 +117,7 @@ def schedule(models, cases, repeats):
 
 
 def run(args, cases, digest=None):
-    fields = datetime_fields(cases, getattr(args, "datetime_field", None))
+    fields, ranges = scoring_fields(args, cases)
     endpoint = check_endpoint(args.base_url, args.allow_remote)
     if any(not m.strip() for m in args.model) or len(set(args.model)) != len(args.model):
         raise ValueError("model names must be nonempty and distinct")
@@ -144,6 +144,8 @@ def run(args, cases, digest=None):
         "model_notes": args.model_notes,
         "datetime_fields": sorted(fields),
     }
+    if ranges:
+        config["integer_range_fields"] = sorted(ranges)
     plan = schedule(args.model, cases, args.repeats)
     with progress(args.checkpoint, args.resume, config, digest, args.include_answers, plan) as (
         rows,
@@ -157,7 +159,16 @@ def run(args, cases, digest=None):
                 endpoint, model, prompts[case["id"]], args.max_tokens, args.timeout, api_key
             )
             row = make_row(
-                case, model, repeat, answer, elapsed, error, usage, finish, fields=fields
+                case,
+                model,
+                repeat,
+                answer,
+                elapsed,
+                error,
+                usage,
+                finish,
+                fields=fields,
+                ranges=ranges,
             )
             row["started_utc"] = started
             if args.include_answers:
@@ -216,6 +227,13 @@ def main(argv=None):
             default=[],
             metavar="NAME",
             help="Also score omitted zero seconds for this exact field (repeatable)",
+        )
+        sub.add_argument(
+            "--integer-range-field",
+            action="append",
+            default=[],
+            metavar="NAME",
+            help="Also allow optional plus signs on positive integers in min..max pairs",
         )
         sub.add_argument(
             "--include-answers",
@@ -301,6 +319,7 @@ def main(argv=None):
         else:
             rows, config = compare(args, cases, digest)
         config["datetime_fields"] = sorted(set(args.datetime_field))
+        config["integer_range_fields"] = sorted(set(args.integer_range_field))
         report = {
             "benchmark_version": __version__,
             "prompt_version": config.pop("prompt_version", None),

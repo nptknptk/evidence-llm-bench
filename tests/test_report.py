@@ -67,7 +67,7 @@ class ReportTests(TestCase):
         self.assertNotIn("<img", html)
         self.assertIn("&lt;img", html)
         self.assertNotIn("PRIVATE-", html)
-        self.assertIn("With date rule", html)
+        self.assertIn("With format rules", html)
 
     @patch("evidence_bench.cli.call_model")
     def test_distinct_outputs_required_before_inference(self, call):

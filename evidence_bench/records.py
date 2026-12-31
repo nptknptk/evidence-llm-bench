@@ -8,7 +8,7 @@ import re
 from .core import PROMPT_VERSIONS, prompt, prompt_digest, score
 from .files import parse_json_strict
 from .resources import join_resources
-from .values import datetime_fields
+from .values import scoring_fields
 
 
 def make_row(
@@ -22,6 +22,7 @@ def make_row(
     finish=None,
     *,
     fields=frozenset(),
+    ranges=frozenset(),
 ):
     row = {
         "case_id": case["id"],
@@ -31,7 +32,7 @@ def make_row(
         "elapsed_ms": elapsed,
         "usage": usage,
         "finish_reason": finish,
-        **score(case, answer, datetime_fields=fields),
+        **score(case, answer, datetime_fields=fields, integer_range_fields=ranges),
     }
     if transport_error:
         row["error"] = transport_error
@@ -64,7 +65,7 @@ def _key(record, case_map, *, live=False):
 
 
 def offline(args, cases):
-    fields = datetime_fields(cases, args.datetime_field)
+    fields, ranges = scoring_fields(args, cases)
     case_map = {c["id"]: c for c in cases}
     rows, seen, models, repeats = [], set(), set(), set()
     raw = args.predictions.read_bytes()
@@ -78,7 +79,7 @@ def offline(args, cases):
         seen.add(key)
         models.add(model)
         repeats.add(repeat)
-        row = make_row(case_map[cid], model, repeat, record["answer"], fields=fields)
+        row = make_row(case_map[cid], model, repeat, record["answer"], fields=fields, ranges=ranges)
         if args.include_answers:
             row["answer"] = record["answer"]
         rows.append(row)
@@ -138,7 +139,7 @@ def _live_settings(report, digest, cases):
     return models, settings
 
 
-def _replay_row(record, case, model, repeat, fields):
+def _replay_row(record, case, model, repeat, fields, ranges):
     elapsed = record.get("elapsed_ms")
     if type(elapsed) not in (int, float) or elapsed < 0 or elapsed > 1e15:
         raise ValueError("Invalid source latency")
@@ -161,6 +162,7 @@ def _replay_row(record, case, model, repeat, fields):
         record.get("usage"),
         record.get("finish_reason"),
         fields=fields,
+        ranges=ranges,
     )
     if record.get("decision") != row["decision"] or record.get("error") != row["error"]:
         raise ValueError(f"Original strict result disagrees with saved answer for {case['id']}")
@@ -169,7 +171,7 @@ def _replay_row(record, case, model, repeat, fields):
 
 
 def compare(args, cases, digest):
-    fields = datetime_fields(cases, args.datetime_field)
+    fields, ranges = scoring_fields(args, cases)
     case_map = {c["id"]: c for c in cases}
     rows, sources, models = [], [], []
     shared = None
@@ -194,7 +196,7 @@ def compare(args, cases, digest):
             if model not in batch or repeat >= settings["repeats"] or key in seen:
                 raise ValueError("Unexpected or duplicate live prediction")
             seen.add(key)
-            row = _replay_row(record, case_map[cid], model, repeat, fields)
+            row = _replay_row(record, case_map[cid], model, repeat, fields, ranges)
             if args.include_answers:
                 row["answer"] = record["answer"]
             rows.append(row)
