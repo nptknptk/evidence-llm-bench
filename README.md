@@ -24,6 +24,9 @@ The example predictions are deliberately **hand-scripted** to exercise correct, 
 
 ### Test actual models
 
+For a dedicated local Ollama server, see the [reproducible comparison example](docs/local-ollama.md).
+It warms and measures installed models one at a time and records setup details.
+
 Start your OpenAI-compatible inference server first (for example a local model runner). Replace the model IDs with the IDs exposed by the server.
 
 ```bash
