@@ -192,9 +192,16 @@ text in the report. `length_stops` counts attempts where the server returned
 | Format only | Strict failures that pass the second score with no other changes |
 | Presence precision/recall (parsed) | Binary found/not-found, restricted to schema-valid responses; errors reported separately |
 | Quote validity | Share of claimed quotes that are substrings of the specified paragraph after NFC and whitespace normalization |
+| Evidence precision | Distinct claims covering at least one gold span / all distinct quoted claims in schema-valid responses |
 | Evidence recall | Gold evidence spans covered by valid returned quotes / all expected spans, including missed/error cases |
 | p50 / p95 latency | Nearest-rank elapsed time for parsed responses only; errors and sample counts reported |
 | Usage | Server counts per attempt, including malformed answers. Summary token_usage gives sums and sample counts by field. Missing counts have null sums |
+
+Evidence precision measures alignment with the annotated spans, not semantic
+entailment. For precision, duplicates with the same document, paragraph
+and normalized text count once per attempt. A genuine but unrelated
+quote reduces precision. A single quote can cover multiple required spans.
+The original quote validity metric still counts every quoted occurrence.
 
 A present answer is strictly correct only if its normalized value matches gold, every cited quote exists at the specified location, and all gold evidence is covered. This is intentionally deterministic. An existing quote might still be irrelevant, and exact matching does not understand synonyms or equivalent date representations; use expert review for semantic tasks. Undefined metrics are JSON null. No fabricated zeroes for missing timings.
 

@@ -175,6 +175,27 @@ def prompt_digest(prompts: dict) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _alignment(claims, valid, gold):
+    """Match both directions, counting each normalized claim once per attempt."""
+    required = [(g["document_id"], g["paragraph"], normalize(g["text"])) for g in gold]
+    unique, covered = set(), set()
+    supporting = 0
+    for quote, ok in zip(claims, valid):
+        key = (quote["document_id"], quote["paragraph"], normalize(quote["text"]))
+        if key in unique:
+            continue
+        unique.add(key)
+        if ok:
+            matched = {
+                i
+                for i, (doc, pos, text) in enumerate(required)
+                if doc == key[0] and pos == key[1] and text in key[2]
+            }
+            covered.update(matched)
+            supporting += bool(matched)
+    return len(covered), supporting, len(unique)
+
+
 def score(case: dict, answer: object, *, datetime_fields=frozenset()) -> dict:
     gold = case["gold"]
     out = {
@@ -184,6 +205,8 @@ def score(case: dict, answer: object, *, datetime_fields=frozenset()) -> dict:
         "value_correct": None,
         "quote_valid": 0,
         "quote_total": 0,
+        "quote_unique": 0,
+        "quote_supporting": 0,
         "evidence_covered": 0,
         "evidence_total": len(gold["quotes"]),
         "error": None,
@@ -214,16 +237,7 @@ def score(case: dict, answer: object, *, datetime_fields=frozenset()) -> dict:
     out["quote_issues"] = [
         {"index": i, "reason": issue} for i, issue in enumerate(issues) if issue is not None
     ]
-    covered = sum(
-        any(
-            ok
-            and g["document_id"] == q["document_id"]
-            and g["paragraph"] == q["paragraph"]
-            and normalize(g["text"]) in normalize(q["text"])
-            for q, ok in zip(qs, valid)
-        )
-        for g in gold["quotes"]
-    )
+    covered, supporting, unique = _alignment(qs, valid, gold["quotes"])
     actual = normalize(answer["value"])
     expected = normalize(gold["value"]) if gold["found"] else None
     value_ok = expected == actual
@@ -247,6 +261,8 @@ def score(case: dict, answer: object, *, datetime_fields=frozenset()) -> dict:
         value_correct=value_ok,
         quote_valid=sum(valid),
         quote_total=len(qs),
+        quote_unique=unique,
+        quote_supporting=supporting,
         evidence_covered=covered,
     )
     out["decision"] = "correct" if value_ok and evidence_ok else "wrong"
@@ -312,6 +328,12 @@ def summarize(rows: list[dict]) -> list[dict]:
                 "quote_validity": ratio(
                     sum(r["quote_valid"] for r in rs), sum(r["quote_total"] for r in rs)
                 ),
+                "evidence_precision": ratio(
+                    sum(r.get("quote_supporting", 0) for r in rs),
+                    sum(r.get("quote_unique", 0) for r in rs),
+                )
+                if all("quote_unique" in r for r in rs)
+                else None,
                 "evidence_recall": ratio(
                     sum(r["evidence_covered"] for r in rs), sum(r["evidence_total"] for r in rs)
                 ),

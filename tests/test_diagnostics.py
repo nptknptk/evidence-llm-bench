@@ -62,3 +62,40 @@ class DiagnosticTests(TestCase):
         self.assertEqual(s["errors"], 2)
         self.assertEqual(s["length_stops"], 1)
         self.assertEqual(s["schema_issue_counts"], {"answer_shape": 1})
+
+
+class AlignmentTests(TestCase):
+    def setUp(self):
+        self.case = load_dataset(DATA)[0][0]
+        self.answer = copy.deepcopy(self.case["gold"])
+
+    def test_existing_unrelated_quote_and_duplicate(self):
+        repeated = copy.deepcopy(self.answer["quotes"][0])
+        repeated["text"] += "  "
+        self.answer["quotes"].extend(
+            [repeated, {"document_id": "notice", "paragraph": 0, "text": "registration window"}]
+        )
+        row = make_row(self.case, "m", 0, self.answer)
+        self.assertEqual(row["decision"], "correct")
+        self.assertEqual((row["quote_valid"], row["quote_total"]), (3, 3))
+        self.assertEqual((row["quote_supporting"], row["quote_unique"]), (1, 2))
+        summary = summarize([row])[0]
+        self.assertEqual(summary["quote_validity"], 1)
+        self.assertEqual(summary["evidence_recall"], 1)
+        self.assertEqual(summary["evidence_precision"], 0.5)
+
+    def test_one_quote_can_cover_two_spans(self):
+        g = self.case["gold"]["quotes"][0]
+        self.case["gold"]["quotes"] = [{**g, "text": part} for part in ("closes", "16:30")]
+        row = make_row(self.case, "m", 0, self.answer)
+        self.assertEqual(row["evidence_covered"], 2)
+        self.assertEqual(row["quote_supporting"], 1)
+        self.assertEqual(summarize([row])[0]["evidence_precision"], 1)
+
+    def test_short_claim_missing_label_and_no_quotes(self):
+        self.answer["quotes"][0]["text"] = "16:30"
+        row = make_row(self.case, "m", 0, self.answer)
+        self.assertEqual(row["quote_valid"], 1)
+        self.assertEqual(summarize([row])[0]["evidence_precision"], 0)
+        missing = make_row(self.case, "m", 1, None)
+        self.assertIsNone(summarize([missing])[0]["evidence_precision"])

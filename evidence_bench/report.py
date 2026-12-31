@@ -183,6 +183,7 @@ def render_html(report: dict, language: str = "en") -> str:
             [
                 escape(s["model"]),
                 pct(s["quote_validity"]),
+                pct(s["evidence_precision"]),
                 pct(s["evidence_recall"]),
                 s["errors"],
                 seconds(s["p50_ms_parsed"]),
@@ -195,6 +196,7 @@ def render_html(report: dict, language: str = "en") -> str:
             [
                 model,
                 t("Valid quotes", "Цитаты найдены"),
+                t("Evidence precision", "Точность цитат"),
                 t("Evidence recall", "Покрытие"),
                 t("Errors", "Ошибки"),
                 "p50",
@@ -204,6 +206,14 @@ def render_html(report: dict, language: str = "en") -> str:
             stats,
             metrics,
         )
+    )
+    page.append(
+        "<p><small>"
+        + t(
+            "Precision counts distinct quotes covering a reference span. Recall counts reference spans covered.",
+            "Точность показывает долю уникальных цитат, содержащих нужный фрагмент. Покрытие показывает, какую долю нужных фрагментов нашла модель.",
+        )
+        + "</small></p>"
     )
     if cfg["mode"] == "recorded_predictions":
         page.append(
