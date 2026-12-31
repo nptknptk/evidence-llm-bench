@@ -148,6 +148,8 @@ def main(argv=None):
             sub.add_argument("--allow-remote",action="store_true")
             sub.add_argument("--model-notes",default="",help="Record quantization, backend, hardware, context, warm/cold")
         elif name == "compare":
+            sub.add_argument("--resources", type=Path, action="append", default=[], metavar="CSV",
+                             help="One process monitor CSV per --report, in the same order")
             sub.add_argument("--report", type=Path, action="append", required=True,
                              help="Live report saved with --include-answers (repeatable)")
         else:
@@ -159,6 +161,7 @@ def main(argv=None):
             inputs.append(args.predictions)
         elif args.command == "compare":
             inputs.extend(args.report)
+            inputs.extend(args.resources)
         check_output(args.output, inputs)
         cases,digest = load_dataset(args.dataset)
         if args.command == "run":

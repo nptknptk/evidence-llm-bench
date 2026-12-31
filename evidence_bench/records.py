@@ -7,6 +7,7 @@ import re
 from .core import PROMPT_VERSION, score
 from .files import parse_json_strict
 from .values import datetime_fields
+from .resources import join_resources
 
 
 def make_row(case, model, repeat, answer, elapsed=None, transport_error=None, usage=None, finish=None, *, fields=frozenset()):
@@ -120,7 +121,10 @@ def compare(args, cases, digest):
     case_map = {c["id"]: c for c in cases}
     rows, sources, models = [], [], []
     shared = None
-    for path in args.report:
+    if args.resources and len(args.resources) != len(args.report):
+        raise ValueError("Supply one --resources CSV per --report, in order")
+    for index, path in enumerate(args.report):
+        first_row = len(rows)
         raw = path.read_bytes()
         report = parse_json_strict(raw.decode("utf-8"))
         batch, settings = _live_settings(report, digest, len(cases))
@@ -143,4 +147,6 @@ def compare(args, cases, digest):
         sources.append({"report_sha256": hashlib.sha256(raw).hexdigest(),
                         "models": batch, "benchmark_version": report.get("benchmark_version"),
                         "created_utc": report.get("created_utc")})
+        if args.resources:
+            sources[-1]["resources_sha256"] = join_resources(rows[first_row:], args.resources[index])
     return rows, {"mode": "replay", "sources": sources, "models": models, **shared}

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .files import parse_json_strict
 from .values import same_timestamp
+from .resources import summarize_resources
 
 PROMPT_VERSION = "1"
 SCHEMA_VERSION = 1
@@ -216,5 +217,6 @@ def summarize(rows: list[dict]) -> list[dict]:
             "p50_ms_parsed": percentile(elapsed,.5), "p95_ms_parsed": percentile(elapsed,.95),
             "latency_samples": len(elapsed),
             "token_usage": token_usage(rs),
+            "resources": summarize_resources(rs),
         })
     return result

@@ -158,7 +158,18 @@ python -m pip install psutil
 python tools/monitor_resources.py SERVER_PID --output resources.csv --interval 0.5
 ```
 
-The CSV provides UTC timestamps, process count, summed RSS and summed process CPU percent. Compare timestamps against per-request `started_utc` and elapsed time. RSS can double-count shared pages; CPU can exceed 100% on multithreaded systems. The first CPU sample and incomplete measurements are blank. GPU/VRAM, Apple unified-memory allocation and automatic joining are not measured. Record an idle baseline and keep unrelated workloads off the host.
+Pass `--resources a.csv --resources b.csv` to `compare` in the same order as
+the source reports. Use synchronized clocks. CSVs with no matching samples
+are rejected. Each request covers the half-open interval from `started_utc`
+to its elapsed end. RSS is the largest observed sum across the server process
+tree within that window. CPU is time-weighted over complete sample intervals
+entirely inside a request. Missing measurements stay null. The report lists
+sample coverage and CSV hashes.
+
+RSS can count shared pages more than once. Sampling may miss short peaks.
+CPU can exceed 100% across cores. Neither number measures GPU residency,
+model allocation or power draw. Record the idle baseline separately and
+avoid concurrent workloads on the inference server.
 
 ## Offline scoring
 

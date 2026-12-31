@@ -5,6 +5,7 @@ import argparse
 import csv
 import datetime as dt
 import time
+import math
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -13,7 +14,7 @@ def main():
     parser.add_argument("--interval", type=float, default=0.5)
     parser.add_argument("--samples", type=int, default=0, help="0 means until interrupted")
     args = parser.parse_args()
-    if args.pid <= 0 or args.interval <= 0 or args.samples < 0:
+    if args.pid <= 0 or args.interval <= 0 or not math.isfinite(args.interval) or args.samples < 0:
         parser.error("PID and interval must be positive; samples must be nonnegative")
     try:
         import psutil
@@ -45,6 +46,8 @@ def main():
                         else: complete=False
                     except (psutil.NoSuchProcess,psutil.AccessDenied):
                         complete=False
+                if set(known) != set(active):
+                    complete = False
                 # Empty numeric cells are unknown; never report unknown as 0.
                 writer.writerow([dt.datetime.now(dt.timezone.utc).isoformat(),len(procs),
                                  sum(rss) if len(rss)==len(procs) else "",
