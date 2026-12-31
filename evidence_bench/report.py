@@ -332,10 +332,9 @@ def render_html(report: dict, language: str = "en") -> str:
             f'<span class="results">{"".join(badges)}</span></summary>{table}</details>'
         )
     page.append("</div></section></main><footer>")
-    page.append(
-        f"<b>Evidence LLM Bench {escape(report['benchmark_version'])}</b> · "
-        f"{t('Prompt', 'Запрос')} v{escape(report['prompt_version'])}"
-    )
+    page.append(f"<b>Evidence LLM Bench {escape(report['benchmark_version'])}</b>")
+    if report["prompt_version"]:
+        page.append(f" · {t('Prompt', 'Запрос')} v{escape(report['prompt_version'])}")
     if enabled:
         page.append(
             "<p>"

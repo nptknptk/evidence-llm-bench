@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from .core import PROMPT_VERSION, score
+from .core import PROMPT_VERSIONS, prompt, prompt_digest, score
 from .files import parse_json_strict
 from .resources import join_resources
 from .values import datetime_fields
@@ -96,10 +96,12 @@ def offline(args, cases):
     }
 
 
-def _live_settings(report, digest, case_count):
+def _live_settings(report, digest, cases):
+    case_count = len(cases)
     if not isinstance(report, dict) or report.get("dataset_sha256") != digest:
         raise ValueError("Report dataset SHA-256 does not match the dataset")
-    if report.get("prompt_version") != PROMPT_VERSION:
+    version = report.get("prompt_version")
+    if version not in PROMPT_VERSIONS:
         raise ValueError("Incompatible prompt version")
     if type(report.get("case_count")) is not int or report["case_count"] != case_count:
         raise ValueError("Incompatible case count")
@@ -114,7 +116,11 @@ def _live_settings(report, digest, case_count):
         or len(models) != len(set(models))
     ):
         raise ValueError("Expected distinct model IDs")
-    settings = {}
+    actual = prompt_digest({c["id"]: prompt(c, version) for c in cases})
+    recorded = cfg.get("prompts_sha256")
+    if recorded != actual and not (version == "1" and recorded is None):
+        raise ValueError("Source prompt hash does not match the rendered requests")
+    settings = {"prompt_version": version, "prompts_sha256": actual}
     for key in ("repeats", "max_tokens", "max_chars"):
         if type(cfg.get(key)) is not int or cfg[key] < 1:
             raise ValueError(f"Invalid source setting: {key}")
@@ -172,9 +178,11 @@ def compare(args, cases, digest):
         first_row = len(rows)
         raw = path.read_bytes()
         report = parse_json_strict(raw.decode("utf-8"))
-        batch, settings = _live_settings(report, digest, len(cases))
+        batch, settings = _live_settings(report, digest, cases)
         if shared is not None and shared != settings:
-            raise ValueError("Reports use different repeats, limits, timeout or temperature")
+            raise ValueError(
+                "Reports use different prompts, repeats, limits, timeout or temperature"
+            )
         if set(batch).intersection(models):
             raise ValueError("A model ID occurs in multiple reports")
         shared = settings

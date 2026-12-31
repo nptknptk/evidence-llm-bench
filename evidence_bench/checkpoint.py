@@ -8,14 +8,13 @@ import os
 from contextlib import closing, contextmanager
 
 from . import __version__
-from .core import PROMPT_VERSION
 from .files import parse_json_strict
 
 
 def _fingerprint(config, digest, include_answers):
     # Store only a compatibility fingerprint. Paths, credentials and notes
     # are not needed to recover an attempt.
-    settings = [__version__, PROMPT_VERSION, digest, config, include_answers]
+    settings = [__version__, digest, config, include_answers]
     return hashlib.sha256(
         json.dumps(settings, sort_keys=True, allow_nan=False).encode()
     ).hexdigest()

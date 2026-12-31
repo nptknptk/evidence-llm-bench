@@ -8,7 +8,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from evidence_bench.cli import main
-from evidence_bench.core import load_dataset
+from evidence_bench.core import load_dataset, prompt, prompt_digest
 
 DATA = Path(__file__).resolve().parents[1] / "examples/synthetic.json"
 
@@ -61,6 +61,35 @@ class ReplayTests(TestCase):
             )
             call.assert_not_called()
             return rc
+
+    def test_versioned_requests(self):
+        cases, _ = load_dataset(DATA)
+        expected = {
+            "1": "fafb8c7ac2aef15ff995bc8975577776d288322aa3ed26b26a52eff6f27335ec",
+            "2": "dc29c18742f7dd8115fff81491c23f3384d1e34839aa104da9d7b60673d08e86",
+        }
+        for version, sha in expected.items():
+            prompts = {c["id"]: prompt(c, version) for c in cases}
+            self.assertEqual(prompt_digest(prompts), sha)
+            for c in cases:
+                self.assertEqual(prompt(c)[1], prompts[c["id"]][1])
+                self.assertEqual(prompt({**c, "gold": "hidden"}, version), prompts[c["id"]])
+        self.assertEqual(self.original["config"]["prompts_sha256"], expected["1"])
+        self.second["prompt_version"] = "2"
+        self.second["config"]["prompts_sha256"] = expected["2"]
+        self.other.write_text(json.dumps(self.second))
+        self.assertEqual(self.replay("--report", self.other), 2)
+        self.source.write_bytes(self.other.read_bytes())
+        self.assertEqual(self.replay(), 0)
+        self.assertEqual(json.loads(self.out.read_text())["prompt_version"], "2")
+        del self.second["config"]["prompts_sha256"]
+        self.source.write_text(json.dumps(self.second))
+        self.assertEqual(self.replay(), 2)
+
+    def test_legacy_v1(self):
+        del self.original["config"]["prompts_sha256"]
+        self.source.write_text(json.dumps(self.original))
+        self.assertEqual(self.replay(), 0)
 
     def test_multi_model_replay(self):
         self.second["summary"] = []  # Summary must be derived from the rows.

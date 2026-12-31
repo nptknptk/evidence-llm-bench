@@ -19,7 +19,7 @@ from pathlib import Path
 from . import __version__
 from .budget import check_budget
 from .checkpoint import progress
-from .core import PROMPT_VERSION, load_dataset, prompt, summarize
+from .core import PROMPT_VERSION, PROMPT_VERSIONS, load_dataset, prompt, prompt_digest, summarize
 from .files import atomic_write, check_output, parse_json_strict
 from .records import compare, make_row, offline
 from .report import render_html
@@ -129,7 +129,8 @@ def run(args, cases, digest=None):
         or not math.isfinite(args.timeout)
     ):
         raise ValueError("repeats, max-chars, max-tokens and timeout must be positive")
-    prompts = {c["id"]: prompt(c) for c in cases}
+    version = getattr(args, "prompt_version", PROMPT_VERSION)
+    prompts = {c["id"]: prompt(c, version) for c in cases}
     for cid, msgs in prompts.items():
         if sum(len(m["content"]) for m in msgs) > args.max_chars:
             raise ValueError(
@@ -142,6 +143,8 @@ def run(args, cases, digest=None):
     api_key = os.environ.get(key_env) if key_env else None
     config = {
         "mode": "live",
+        "prompt_version": version,
+        "prompts_sha256": prompt_digest(prompts),
         "models": args.model,
         "endpoint": endpoint,
         "repeats": args.repeats,
@@ -181,11 +184,12 @@ def run(args, cases, digest=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="evidence-bench", description=__doc__)
     subs = parser.add_subparsers(dest="command", required=True)
     validate = subs.add_parser(
         "validate", help="Check annotations offline, optionally prepare blind review"
     )
+    validate.add_argument("--prompt-version", choices=PROMPT_VERSIONS, default=PROMPT_VERSION)
     validate.add_argument("--dataset", type=Path, required=True)
     validate.add_argument(
         "--allow-drafts", action="store_true", help="Check explicitly unapproved cases too"
@@ -218,6 +222,12 @@ def main(argv=None):
             help="Include model answers; can contain private text",
         )
         if name == "run":
+            sub.add_argument(
+                "--prompt-version",
+                choices=PROMPT_VERSIONS,
+                default=PROMPT_VERSION,
+                help="1: original (default), 2: explicit output conventions",
+            )
             sub.add_argument("--checkpoint", type=Path, help="Local SQLite progress file (private)")
             sub.add_argument(
                 "--resume", action="store_true", help="Continue the specified checkpoint"
@@ -271,7 +281,12 @@ def main(argv=None):
             cases, digest = load_dataset(args.dataset, allow_drafts=args.allow_drafts)
             if args.review_sheet:
                 check_output(args.review_sheet, [args.dataset])
-            print(json.dumps(validation_summary(cases, digest, args.review_sheet), indent=2))
+            print(
+                json.dumps(
+                    validation_summary(cases, digest, args.review_sheet, args.prompt_version),
+                    indent=2,
+                )
+            )
             return 0
         inputs = [args.dataset]
         if args.command == "run" and args.checkpoint:
@@ -295,7 +310,7 @@ def main(argv=None):
         config["datetime_fields"] = sorted(set(args.datetime_field))
         report = {
             "benchmark_version": __version__,
-            "prompt_version": PROMPT_VERSION,
+            "prompt_version": config.pop("prompt_version", None),
             "dataset_sha256": digest,
             "created_utc": utc_now(),
             "python": platform.python_version(),

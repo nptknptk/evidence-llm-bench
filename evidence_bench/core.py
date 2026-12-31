@@ -14,6 +14,7 @@ from .resources import summarize_resources
 from .values import same_timestamp
 
 PROMPT_VERSION = "1"
+PROMPT_VERSIONS = (PROMPT_VERSION, "2")
 SCHEMA_VERSION = 1
 
 
@@ -119,7 +120,7 @@ def valid_answer(a: object) -> bool:
     return a["value"] is None and not a["quotes"]
 
 
-def prompt(case: dict) -> list[dict]:
+def prompt(case: dict, version: str = PROMPT_VERSION) -> list[dict]:
     # Only public task/context fields are sent; no gold, case id or labels.
     system = (
         "Extract the requested field from the supplied documents only. "
@@ -129,6 +130,18 @@ def prompt(case: dict) -> list[dict]:
         'If the information is absent return {"found":false,"value":null,"quotes":[]}. '
         "If found, include the exact evidence from the indicated paragraphs. Do not invent text or infer unstated facts."
     )
+    if version not in PROMPT_VERSIONS:
+        raise ValueError("Unsupported prompt version")
+    if version == "2":
+        system += (
+            " Check the output before returning it. "
+            "When found is false, value must be null and quotes must be an empty array, "
+            "even if a paragraph explains the absence. "
+            "When found is true, quote the complete statement linking each value to its field, "
+            "including the label and units, without adding unrelated statements. "
+            "For ISO 8601 date-times with no required precision, include seconds, "
+            "using :00 for times stated only to the minute. Preserve any stated UTC offset."
+        )
     docs = [{"id": d["id"], "paragraphs": d["paragraphs"]} for d in case["documents"]]
     user = json.dumps(
         {"field": case["field"], "instruction": case["instruction"], "documents": docs},
@@ -136,6 +149,11 @@ def prompt(case: dict) -> list[dict]:
         separators=(",", ":"),
     )
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def prompt_digest(prompts: dict) -> str:
+    payload = json.dumps(prompts, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def score(case: dict, answer: object, *, datetime_fields=frozenset()) -> dict:

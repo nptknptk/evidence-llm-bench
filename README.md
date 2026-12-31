@@ -45,6 +45,23 @@ atomically replaced after successful scoring.
 
 Optional install: `python -m pip install .`, then use `evidence-bench` instead of `python -m evidence_bench`.
 
+### Choose the prompt version
+
+The default `--prompt-version 1` preserves the original messages.
+Experimental `--prompt-version 2` adds guidance about empty quotes for
+absent fields, including the field label in supporting evidence, and
+rendering seconds in ISO date-times when the task leaves precision open.
+It changes only the system instruction. The dataset, task message and
+strict scoring rules stay the same.
+
+Version 2 was motivated by errors observed on the synthetic examples.
+Treat further results on those examples as development feedback. Use
+separately reviewed, held-out documents before making general claims.
+Live reports include `config.prompts_sha256` for the rendered messages.
+`compare` rejects mixed prompt versions and mismatched hashes. Legacy
+version 1 reports without this hash are accepted. Offline JSONL prediction
+files do not establish which prompt was used.
+
 ### Resume an interrupted run
 
 Add `--checkpoint reports/experiment.sqlite` to a new `run` command.
