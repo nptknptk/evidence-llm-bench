@@ -197,6 +197,7 @@ def _prompt_options(parser):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="evidence-bench", description=__doc__)
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subs = parser.add_subparsers(dest="command", required=True)
     validate = subs.add_parser(
         "validate", help="Check annotations offline, optionally prepare blind review"

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "evidence-llm-bench"
-version = "0.2.0.dev0"
+dynamic = ["version"]
 description = "Reproducible, evidence-grounded LLM document extraction evaluation"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -19,6 +19,9 @@ Issues = "https://github.com/nptknptk/evidence-llm-bench/issues"
 
 [project.scripts]
 evidence-bench = "evidence_bench.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "evidence_bench.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["evidence_bench*"]

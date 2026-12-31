@@ -110,6 +110,30 @@ class ReplayTests(TestCase):
             self.assertEqual(summary["latency_samples"], 11)
             self.assertEqual(summary["token_usage"]["total_tokens"], {"sum": 110, "samples": 11})
 
+    def test_replay_with_resources_and_nonoverlapping_csv(self):
+        for i, row in enumerate(self.original["rows"]):
+            row["started_utc"] = f"2030-01-01T00:00:{i:02d}+00:00"
+        self.source.write_text(json.dumps(self.original))
+        csv = self.root / "sample.csv"
+        header = "utc,process_count,rss_bytes_sum,cpu_percent_sum,complete\n"
+        csv.write_text(header + "2030-01-02T00:00:00Z,1,100,,False\n")
+        self.assertEqual(self.replay("--resources", csv), 2)
+        self.assertFalse(self.out.exists())
+        csv.write_text(
+            header
+            + "2030-01-01T00:00:00Z,1,100,,False\n"
+            + "2030-01-01T00:00:00.050Z,1,200,45,True\n"
+        )
+        html = self.root / "view.html"
+        self.assertEqual(self.replay("--resources", csv, "--html", html), 0)
+        data = json.loads(self.out.read_text())
+        self.assertIn("resources_sha256", data["config"]["sources"][0])
+        self.assertEqual(data["summary"][0]["resources"]["requests_with_rss"], 1)
+        self.assertEqual(data["summary"][0]["resources"]["cpu_mean_percent"], 45)
+        self.assertIn("1/12", html.read_text())
+        self.assertIn("Peak RSS", html.read_text())
+        self.assertEqual(self.replay("--resources", csv, "--resources", csv), 2)
+
     def test_answers_only_by_request(self):
         self.assertEqual(self.replay("--include-answers"), 0)
         result = json.loads(self.out.read_text())

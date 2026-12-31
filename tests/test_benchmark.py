@@ -121,14 +121,26 @@ class TransportTests(unittest.TestCase):
     def test_local_api_and_errors(self):
         case = load_dataset(DATA)[0][0]
         received = []
+        requests = []
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *a):
                 pass
 
+            def do_GET(self):
+                requests.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+
             def do_POST(self):
+                requests.append(self.path)
                 inp = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 received.append(inp)
+                if inp["model"] == "redirect":
+                    self.send_response(302)
+                    self.send_header("Location", "/other")
+                    self.end_headers()
+                    return
                 if inp["model"] == "error":
                     self.send_response(500)
                     self.end_headers()
@@ -166,7 +178,12 @@ class TransportTests(unittest.TestCase):
             self.assertIsNone(error)
             self.assertEqual(a, case["gold"])
             self.assertEqual(usage, {"total_tokens": 12})
+            self.assertGreaterEqual(ms, 0)
+            self.assertEqual(finish, "stop")
             self.assertEqual(received[0]["model"], "ok")
+            redirected = call_model(url, "redirect", prompt(case), 128, 3, "mock-key")
+            self.assertEqual(redirected[1], "http_302")
+            self.assertNotIn("/other", requests)
             self.assertEqual(call_model(url, "error", prompt(case), 128, 3, None)[1], "http_500")
             bad = call_model(url, "bad", prompt(case), 128, 3, None)
             self.assertEqual(bad[1], "invalid_response")
