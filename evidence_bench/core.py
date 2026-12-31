@@ -8,6 +8,7 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
+from .files import parse_json_strict
 from .values import same_timestamp
 
 PROMPT_VERSION = "1"
@@ -35,8 +36,8 @@ def documents(case: dict) -> dict[str, list[str]]:
 
 def load_dataset(path: Path) -> tuple[list[dict], str]:
     raw = path.read_bytes()
-    data = json.loads(raw)
-    if not isinstance(data, dict) or data.get("schema_version") != SCHEMA_VERSION:
+    data = parse_json_strict(raw.decode("utf-8"))
+    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] != SCHEMA_VERSION:
         raise ValueError("Expected dataset schema_version: 1")
     cases = data.get("cases")
     if not isinstance(cases, list) or not cases:

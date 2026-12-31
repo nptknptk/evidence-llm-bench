@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
+import http.client
 import os
 import platform
 import sys
@@ -13,6 +15,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from .files import atomic_write, check_output, parse_json_strict
 from .budget import check_budget
 from .values import datetime_fields
 from . import __version__
@@ -21,19 +24,6 @@ from .core import load_dataset, prompt, score, summarize, PROMPT_VERSION
 
 def utc_now():
     return dt.datetime.now(dt.timezone.utc).isoformat()
-
-
-def parse_json_strict(s):
-    def pairs(xs):
-        obj = {}
-        for k, v in xs:
-            if k in obj:
-                raise ValueError(f"duplicate JSON key: {k}")
-            obj[k] = v
-        return obj
-    def invalid_constant(s):
-        raise ValueError("Non-standard JSON constant")
-    return json.loads(s, object_pairs_hook=pairs, parse_constant=invalid_constant)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -52,7 +42,10 @@ def call_model(endpoint, model, messages, max_tokens, timeout, api_key):
     start = time.monotonic()
     try:
         # Never forward credentials or documents to an HTTP redirect destination.
-        with urllib.request.build_opener(NoRedirect()).open(req, timeout=timeout) as response:
+        handlers = [NoRedirect()]
+        if urllib.parse.urlsplit(endpoint).hostname in LOOPBACK:
+            handlers.append(urllib.request.ProxyHandler({}))
+        with urllib.request.build_opener(*handlers).open(req, timeout=timeout) as response:
             raw = response.read(8 * 1024 * 1024 + 1)
         if len(raw) > 8 * 1024 * 1024:
             raise ValueError("response too large")
@@ -68,20 +61,26 @@ def call_model(endpoint, model, messages, max_tokens, timeout, api_key):
         return answer, None, (time.monotonic()-start)*1000, usage, finish
     except urllib.error.HTTPError as e:
         error = f"http_{e.code}"
-    except (TimeoutError, urllib.error.URLError):
+    except (OSError, http.client.HTTPException):
         error = "connection_or_timeout"
     except (ValueError, KeyError, TypeError, IndexError, UnicodeError):
         error = "invalid_response"
     return None, error, (time.monotonic()-start)*1000, usage, finish
 
 
+LOOPBACK = ("localhost", "127.0.0.1", "::1")
+
+
 def check_endpoint(base, allow_remote):
     u = urllib.parse.urlsplit(base)
-    if u.scheme not in ("http","https") or not u.hostname or u.username or u.password or u.query or u.fragment:
+    if (u.scheme not in ("http", "https") or not u.hostname or u.username is not None
+            or u.password is not None or u.query or u.fragment or u.port == 0
+            or any(ord(char) < 33 or ord(char) > 126 or char in "\\?#" for char in base)):
+
         raise ValueError("base URL must be an HTTP(S) URL without credentials, query or fragment")
-    if u.hostname not in ("localhost","127.0.0.1","::1") and not allow_remote:
+    if u.hostname not in LOOPBACK and not allow_remote:
         raise ValueError("Remote endpoint requires --allow-remote: documents will be transmitted to it")
-    if u.scheme != "https" and u.hostname not in ("localhost","127.0.0.1","::1"):
+    if u.scheme != "https" and u.hostname not in LOOPBACK:
         print("Warning: remote HTTP transmits documents and credentials without TLS.",file=sys.stderr)
     return base.rstrip("/") + "/chat/completions"
 
@@ -98,16 +97,19 @@ def make_row(case, model, repeat, answer, elapsed=None, transport_error=None, us
 def run(args, cases):
     fields = datetime_fields(cases, getattr(args, "datetime_field", None))
     endpoint = check_endpoint(args.base_url, args.allow_remote)
-    if len(set(args.model)) != len(args.model):
-        raise ValueError("model names must be distinct")
-    if args.repeats < 1 or args.max_chars < 1 or args.max_tokens < 1 or args.timeout <= 0:
+    if any(not m.strip() for m in args.model) or len(set(args.model)) != len(args.model):
+        raise ValueError("model names must be nonempty and distinct")
+    if args.repeats < 1 or args.max_chars < 1 or args.max_tokens < 1 or args.timeout <= 0 or not math.isfinite(args.timeout):
         raise ValueError("repeats, max-chars, max-tokens and timeout must be positive")
     prompts = {c["id"]:prompt(c) for c in cases}
     for cid, msgs in prompts.items():
         if sum(len(m["content"]) for m in msgs) > args.max_chars:
             raise ValueError(f"{cid}: oversize prompt; refusing to truncate or run a partial comparison")
     budget = check_budget(args, prompts)
-    api_key = os.environ.get(args.api_key_env)
+    key_env = args.api_key_env
+    if key_env is None and urllib.parse.urlsplit(endpoint).hostname not in LOOPBACK:
+        key_env = "OPENAI_API_KEY"
+    api_key = os.environ.get(key_env) if key_env else None
     rows = []
     for repeat in range(args.repeats):
         order = args.model[repeat % len(args.model):] + args.model[:repeat % len(args.model)]
@@ -135,8 +137,8 @@ def offline(args,cases):
         if not line.strip():
             continue
         r = parse_json_strict(line)
-        if not isinstance(r,dict):
-            raise ValueError("prediction must be an object")
+        if not isinstance(r,dict) or "answer" not in r:
+            raise ValueError("prediction must be an object containing answer (null for a failure)")
         model,cid,rep = r.get("model"),r.get("case_id"),r.get("repeat",0)
         if not isinstance(model,str) or not model.strip() or not isinstance(cid,str) or cid not in case_map or type(rep) is not int or rep < 0:
             raise ValueError("invalid prediction identifier")
@@ -180,13 +182,17 @@ def main(argv=None):
             sub.add_argument("--context-window", type=int, help="Total input and output tokens")
             sub.add_argument("--max-chars",type=int,default=24000)
             sub.add_argument("--timeout",type=float,default=180)
-            sub.add_argument("--api-key-env",default="OPENAI_API_KEY")
+            sub.add_argument("--api-key-env", help="Key variable (default: none locally, OPENAI_API_KEY remotely)")
             sub.add_argument("--allow-remote",action="store_true")
             sub.add_argument("--model-notes",default="",help="Record quantization, backend, hardware, context, warm/cold")
         else:
             sub.add_argument("--predictions",type=Path,required=True)
     args = parser.parse_args(argv)
     try:
+        inputs = [args.dataset]
+        if args.command == "score":
+            inputs.append(args.predictions)
+        check_output(args.output, inputs)
         cases,digest = load_dataset(args.dataset)
         rows,config = run(args,cases) if args.command=="run" else offline(args,cases)
         config["datetime_fields"] = sorted(set(args.datetime_field))
@@ -194,8 +200,7 @@ def main(argv=None):
                   "dataset_sha256":digest,"created_utc":utc_now(),
                   "python":platform.python_version(),"host_platform":platform.system(),
                   "case_count":len(cases),"config":config,"summary":summarize(rows),"rows":rows}
-        args.output.parent.mkdir(parents=True,exist_ok=True)
-        args.output.write_text(json.dumps(report,indent=2,ensure_ascii=False,allow_nan=False)+"\n",encoding="utf-8")
+        atomic_write(args.output, json.dumps(report,indent=2,ensure_ascii=False,allow_nan=False)+"\n")
         print(json.dumps(report["summary"],indent=2,ensure_ascii=False,allow_nan=False))
         return 0
     except (ValueError,OSError) as exc:

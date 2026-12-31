@@ -36,7 +36,12 @@ python -m evidence_bench run \
   --output reports/comparison.json
 ```
 
-An optional API key is read from the environment variable named by `--api-key-env` (default: `OPENAI_API_KEY`), never from the dataset. By default, non-loopback endpoints are refused. Pass `--allow-remote` only when you are authorized to send the source documents to that endpoint. Remote HTTPS is recommended. Raw model responses are omitted from reports by default; opt in with `--include-answers` only if safe.
+Local servers receive no API key by default. To authenticate locally, pass
+`--api-key-env LOCAL_MODEL_KEY` and set that environment variable. Remote
+servers use `OPENAI_API_KEY` unless a different variable is named. This is
+a change from 0.1.0, which also sent the default key to local servers. By default, non-loopback endpoints are refused. Pass `--allow-remote` only when you are authorized to send the source documents to that endpoint. Remote HTTPS is recommended. Parsed answers are omitted by default. Enable `--include-answers` only if safe.
+The CLI rejects input/output aliases. An existing regular output file is
+atomically replaced after successful scoring.
 
 Optional install: `python -m pip install .`, then use `evidence-bench` instead of `python -m evidence_bench`.
 
