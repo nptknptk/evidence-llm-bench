@@ -1,4 +1,4 @@
-include CONTRIBUTING.md SECURITY.md
+include CONTRIBUTING.md SECURITY.md README.ru.md CHANGELOG.md
 include examples/synthetic.json examples/scripted_predictions.jsonl examples/industrial.draft.json
 include tools/__init__.py tools/monitor_resources.py tools/ollama_suite.py
 include docs/local-ollama.md

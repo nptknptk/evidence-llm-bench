@@ -1,0 +1,42 @@
+# Changelog
+
+## Unreleased · 0.2.0.dev0
+
+### Evaluation
+
+- Preserve the original prompt by default. Select experimental prompt 2
+  explicitly. Record a digest of the rendered requests in live reports.
+- Keep strict accuracy unchanged and add a separate, field-specific
+  equivalence rule for ISO date-times with omitted zero seconds.
+- Measure evidence precision on distinct citations. Report schema problems,
+  invalid quote locations, incomplete evidence and server length stops.
+- Re-score compatible saved live reports with `compare`. Check the dataset
+  and prompts, model IDs, repeat grid, request limits and original decisions.
+
+### Workflow
+
+- Validate annotations offline and export an independent review sheet.
+  The new industrial draft remains unapproved.
+- Optionally check the prompt and reserved output against a local chat
+  tokenizer before starting inference.
+- Resume live runs from per-attempt SQLite checkpoints.
+- Aggregate token usage with sample counts. Join optional process monitoring
+  CSVs to request intervals. See the dedicated local Ollama example.
+- Export offline HTML in English or Russian without embedding answers.
+  Source archives now include the examples and local measurement tools.
+
+### Compatibility
+
+- Local endpoints no longer receive `OPENAI_API_KEY` by default. Supply
+  `--api-key-env` explicitly when a local endpoint requires authentication.
+- Dataset and prediction parsing rejects duplicate JSON keys, non-finite
+  numbers and malformed text. A failed offline prediction needs an explicit
+  `"answer": null`. Leaving out the key fails validation.
+- Reports from `score` use a null prompt version because the JSONL does not
+  identify the generating prompt. Live version 1 reports without a prompt
+  hash remain replayable if they include the original parsed answers.
+
+## 0.1.0
+
+- Initial single-field extraction benchmark, synthetic English and Russian
+  cases, scripted predictions, chat-completions runner and process sampler.

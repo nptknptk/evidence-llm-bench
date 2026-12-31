@@ -1,26 +1,43 @@
 # Evidence LLM Bench
 
-A small, local-first benchmark for **evidence-grounded document extraction**. Compare language models on the same reviewed examples and check not just their answer, but whether their cited text actually exists at the claimed document and paragraph.
+[Руководство на русском](README.ru.md) · [Changelog](CHANGELOG.md)
 
-Development version 0.2.0.dev0. The sample dataset is intended for smoke tests.
+Evaluate document extraction locally. Check the returned value, whether the
+quoted words appear in the claimed paragraph, and whether the quotes cover
+the evidence a reviewer selected.
 
-## Why this exists
+A model may extract `1080` and cite `EUR 1080.`. Those words occur in the
+invoice. If the required evidence is `Final total: EUR 1080.`, the quote
+omits the label that distinguishes the total from other amounts. The
+benchmark records a valid quote and incomplete evidence separately.
 
-For tasks like contract review, form parsing and document analysis, a plausible answer is not enough. This tool evaluates a structured answer against an independently reviewed value and supporting evidence. It is designed to work with local model servers or an explicitly chosen chat-completions API, without requiring a production database or uploading documents by default.
+Development version 0.2.0.dev0. The core CLI uses Python 3.10+ and its
+standard library. Run from a checkout or install with
+`python -m pip install .` to use the `evidence-bench` command.
 
-## Quick start (Python 3.10+)
+## Quick start
 
-No dependencies for the core CLI. From the repository root:
+Run this offline example from the repository root. No model or account is
+required.
 
 ```bash
-python -m unittest discover -s tests -v
+python -m evidence_bench validate --dataset examples/synthetic.json
 python -m evidence_bench score \
   --dataset examples/synthetic.json \
   --predictions examples/scripted_predictions.jsonl \
-  --output reports/scripted.json
+  --output reports/scripted.json --html reports/scripted.html
 ```
 
-The example predictions are deliberately **hand-scripted** to exercise correct, wrong and malformed responses. They are NOT model outputs and their score is NOT an LLM benchmark result.
+Open `reports/scripted.html`. The **handwritten predictions** exercise
+the scorer. Expect 7 strict passes and 1 schema error in 12 attempts.
+These figures are a software check. No inference takes place.
+
+| Command | Use it to |
+|---|---|
+| [`validate`](#dataset-format) | Check annotations or prepare a blind review sheet |
+| [`run`](#test-actual-models) | Query one or more local or explicitly authorized remote models |
+| [`score`](#offline-scoring) | Evaluate an existing JSONL file with no network calls |
+| [`compare`](#replay-and-compare-local-runs) | Re-score saved runs and align optional resource samples |
 
 ### Test actual models
 
@@ -40,13 +57,17 @@ python -m evidence_bench run \
 ```
 
 Local servers receive no API key by default. To authenticate locally, pass
-`--api-key-env LOCAL_MODEL_KEY` and set that environment variable. Remote
-servers use `OPENAI_API_KEY` unless a different variable is named. This is
-a change from 0.1.0, which also sent the default key to local servers. By default, non-loopback endpoints are refused. Pass `--allow-remote` only when you are authorized to send the source documents to that endpoint. Remote HTTPS is recommended. Parsed answers are omitted by default. Enable `--include-answers` only if safe.
-The CLI rejects input/output aliases. An existing regular output file is
-atomically replaced after successful scoring.
+`--api-key-env LOCAL_MODEL_KEY` and set that environment variable. This
+changes the 0.1.0 behavior.
 
-Optional install: `python -m pip install .`, then use `evidence-bench` instead of `python -m evidence_bench`.
+Remote endpoints require `--allow-remote`. They receive `OPENAI_API_KEY`
+unless a different variable is named. Check the destination and use HTTPS
+before sending authorized documents. Keep keys out of commands and datasets.
+
+Parsed answers are omitted by default. Enable `--include-answers` to
+support later replay only if it is safe to retain source text. The CLI
+rejects input/output aliases. Successful scoring atomically replaces an
+existing regular output file.
 
 ### Choose the prompt version
 
@@ -84,7 +105,7 @@ created and trust. The final JSON records `config.restored_attempts`.
 ### Check the context window before inference
 
 Install the optional dependencies with `python -m pip install '.[tokens]'`.
-For a single model, add these options to the live run command (example window):
+For a single model, add the following options with your actual context window.
 
 ```sh
 --tokenizer /path/to/local/tokenizer --context-window 4096 --max-tokens 1024
@@ -100,7 +121,7 @@ change actual usage. Compare against `rows[].usage` when available.
 
 ## Dataset format
 
-Check the structure, annotations and quote locations before inference:
+Check the structure, annotations and quote locations before inference.
 
 ```bash
 python -m evidence_bench validate --dataset examples/synthetic.json
@@ -121,7 +142,7 @@ reveal the intended result. Use a new path for each worksheet. Keep the
 worksheet private and compare the completed independent extraction against
 the draft with the same SHA-256 before approving cases.
 
-See [examples/synthetic.json](examples/synthetic.json). Twelve fictional examples in English and Russian cover deadlines, revised terms, absence, distractors, multiple documents and embedded prompt injection. All are synthetic; no production data is included. This tiny set is a smoke test, not statistically representative.
+See [examples/synthetic.json](examples/synthetic.json). Twelve fictional examples in English and Russian cover deadlines, revised terms, absence, distractors, multiple documents and embedded prompt injection. No production data is included. This small set is suitable for smoke tests. It cannot establish model superiority.
 
 Each case has a unique ID, field, extraction instruction, ordered paragraphs with stable document IDs, explicit approval and a gold answer. Paragraph indices start at zero.
 
@@ -276,7 +297,7 @@ Review identifiers before sharing. All CSS and filtering code are embedded.
 
 ## Limits and roadmap
 
-- Single-field extraction, one exact canonical value, independently reviewed evidence; no semantic LLM judge.
+- The evaluator handles one field per case, one canonical value and manually reviewed evidence. It does not use a semantic judge.
 - No live inference results are bundled. Unit tests use a local mock server.
 - Next: more independently reviewed cases, per-model setup records and optional self-hosted orchestration.
 - Contributions welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).

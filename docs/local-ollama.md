@@ -14,7 +14,7 @@ It will unload the model it warmed when the measured block is done.
 Do not use it on a shared server.
 
 Choose exact model IDs already listed by your instance. Check readiness
-without loading a model or writing an experiment directory:
+without loading a model or writing an experiment directory.
 
 ```bash
 python -m tools.ollama_suite --check --model qwen3:8b --model qwen3:14b
