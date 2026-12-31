@@ -164,6 +164,30 @@ The CSV provides UTC timestamps, process count, summed RSS and summed process CP
 
 Use JSONL records with `model`, `case_id`, optional zero-based `repeat`, and `answer`. Every model must have predictions for the same cases and repeats. Missing entries fail validation; an explicit null answer can represent a failure. Offline reports never claim measured latency.
 
+## Replay and compare local runs
+
+For separate model runs, save each original `run` with `--include-answers`.
+Keep these files private. One report is enough to re-score a run.
+
+```bash
+python -m evidence_bench compare \
+  --dataset examples/synthetic.json \
+  --report reports/a.json --report reports/b.json \
+  --datetime-field deadline --datetime-field "срок подачи" \
+  --output reports/compared.json
+```
+
+This command sends no requests. It reconstructs decisions from saved answers
+and the original dataset, checks strict results and retains the original
+latencies and usage. It requires the same dataset bytes, prompt version,
+repeat count, temperature, timeout and request limits. Every model needs
+exactly one answer per case and repeat. Repeated model IDs across reports
+are rejected. Reports without saved answers cannot recover them. Compare
+hardware and backend settings separately before interpreting timings.
+
+The output has `config.mode = "replay"` and source report hashes. It omits
+source URLs, notes and answers by default. Names and case IDs remain visible.
+
 ## Limits and roadmap
 
 - Single-field extraction, one exact canonical value, independently reviewed evidence; no semantic LLM judge.

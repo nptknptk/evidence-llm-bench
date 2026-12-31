@@ -1,0 +1,106 @@
+import copy
+import io
+import json
+import tempfile
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import TestCase
+from unittest.mock import patch
+
+from evidence_bench.cli import main
+from evidence_bench.core import load_dataset
+
+DATA = Path(__file__).resolve().parents[1] / "examples/synthetic.json"
+
+
+def invoke(*args):
+    with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+        return main(list(map(str, args)))
+
+
+class ReplayTests(TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.source = self.root / "source.json"
+        self.other = self.root / "other.json"
+        self.out = self.root / "compared.json"
+        cases, _ = load_dataset(DATA)
+        replies = [(case["gold"], None, 100, {"total_tokens": 10}, "stop") for case in cases]
+        replies[0][0]["value"] = "2030-02-14T16:30+02:00"
+        replies[-1] = None, "http_503", 500, None, None
+        with patch("evidence_bench.cli.call_model", side_effect=replies):
+            self.assertEqual(invoke("run", "--dataset", DATA, "--model", "a", "--repeats", 1,
+                                    "--model-notes", "private notes", "--include-answers",
+                                    "--output", self.source), 0)
+        self.original = json.loads(self.source.read_text())
+        self.second = copy.deepcopy(self.original)
+        self.second["config"]["models"] = ["b"]
+        for row in self.second["rows"]:
+            row["model"] = "b"
+
+    def replay(self, *args):
+        with patch("evidence_bench.cli.call_model") as call:
+            rc = invoke("compare", "--dataset", DATA, "--report", self.source,
+                        "--output", self.out, *args)
+            call.assert_not_called()
+            return rc
+
+    def test_multi_model_replay(self):
+        self.second["summary"] = []  # Summary must be derived from the rows.
+        self.other.write_text(json.dumps(self.second))
+        self.assertEqual(self.replay("--report", self.other, "--datetime-field", "deadline"), 0)
+        result = json.loads(self.out.read_text())
+        self.assertEqual(result["config"]["mode"], "replay")
+        self.assertEqual(len(result["config"]["sources"]), 2)
+        self.assertEqual(len(result["rows"]), 24)
+        self.assertNotIn("private notes", self.out.read_text())
+        self.assertNotIn("endpoint", self.out.read_text())
+        for row in result["rows"]:
+            self.assertNotIn("answer", row)
+        for summary in result["summary"]:
+            self.assertEqual(summary["accuracy"], 10 / 12)
+            self.assertEqual(summary["equivalent_accuracy"], 11 / 12)
+            self.assertEqual(summary["failure_counts"], {"datetime_format": 1, "http_503": 1})
+            self.assertEqual(summary["latency_samples"], 11)
+            self.assertEqual(summary["token_usage"]["total_tokens"], {"sum": 110, "samples": 11})
+
+    def test_answers_only_by_request(self):
+        self.assertEqual(self.replay("--include-answers"), 0)
+        result = json.loads(self.out.read_text())
+        self.assertEqual(result["rows"][0]["answer"], self.original["rows"][0]["answer"])
+        self.assertEqual(result["summary"], self.original["summary"])
+
+    def test_missing_and_incompatible_sources(self):
+        for mutate in (
+            lambda r: r.update(dataset_sha256="changed"),
+            lambda r: r.update(prompt_version="other"),
+            lambda r: r.update(case_count=1),
+            lambda r: r["config"].update(mode="recorded_predictions"),
+            lambda r: r["config"].update(temperature=1),
+            lambda r: r["config"].update(max_tokens=32),
+            lambda r: r["config"].update(repeats=True),
+            lambda r: r["rows"].pop(),
+            lambda r: r["rows"][0].pop("answer"),
+            lambda r: r["rows"][0].update(decision="correct"),
+            lambda r: r["rows"][0].update(elapsed_ms=-1),
+            lambda r: r["rows"][0].update(repeat=1),
+            lambda r: r["rows"][0].update(model="other"),
+            lambda r: r["rows"][0].update(error="http_401"),
+            lambda r: r["rows"].__setitem__(0, r["rows"][1]),
+        ):
+            with self.subTest(line=mutate.__code__.co_firstlineno):
+                data = copy.deepcopy(self.second)
+                mutate(data)
+                self.other.write_text(json.dumps(data))
+                self.assertEqual(self.replay("--report", self.other), 2)
+                self.assertFalse(self.out.exists())
+        self.assertEqual(self.replay("--report", self.source), 2)
+
+    def test_missing_or_duplicate_offline_prediction(self):
+        path = self.root / "predictions.jsonl"
+        lines = DATA.with_name("scripted_predictions.jsonl").read_text().splitlines()
+        for changed in (lines[1:], lines + lines[:1], lines + [lines[0].replace('"repeat": 0', '"repeat": 1')]):
+            path.write_text("\n".join(changed))
+            self.assertEqual(invoke("score", "--dataset", DATA, "--predictions", path, "--output", self.out), 2)

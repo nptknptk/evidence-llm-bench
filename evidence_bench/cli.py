@@ -19,7 +19,8 @@ from .files import atomic_write, check_output, parse_json_strict
 from .budget import check_budget
 from .values import datetime_fields
 from . import __version__
-from .core import load_dataset, prompt, score, summarize, PROMPT_VERSION
+from .core import load_dataset, prompt, summarize, PROMPT_VERSION
+from .records import compare, make_row, offline
 
 
 def utc_now():
@@ -85,15 +86,6 @@ def check_endpoint(base, allow_remote):
     return base.rstrip("/") + "/chat/completions"
 
 
-def make_row(case, model, repeat, answer, elapsed=None, transport_error=None, usage=None, finish=None, *, fields=frozenset()):
-    row = {"case_id":case["id"], "field":case["field"], "model":model, "repeat":repeat,
-           "elapsed_ms":elapsed, "usage":usage, "finish_reason":finish, **score(case,answer,datetime_fields=fields)}
-    if transport_error:
-        row["error"] = transport_error
-        row["failure_reasons"] = [transport_error]
-    return row
-
-
 def run(args, cases):
     fields = datetime_fields(cases, getattr(args, "datetime_field", None))
     endpoint = check_endpoint(args.base_url, args.allow_remote)
@@ -129,45 +121,15 @@ def run(args, cases):
                   "timeout_seconds":args.timeout, "model_notes":args.model_notes}
 
 
-def offline(args,cases):
-    fields = datetime_fields(cases, getattr(args, "datetime_field", None))
-    case_map = {c["id"]:c for c in cases}
-    rows, seen = [], set()
-    for line in args.predictions.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        r = parse_json_strict(line)
-        if not isinstance(r,dict) or "answer" not in r:
-            raise ValueError("prediction must be an object containing answer (null for a failure)")
-        model,cid,rep = r.get("model"),r.get("case_id"),r.get("repeat",0)
-        if not isinstance(model,str) or not model.strip() or not isinstance(cid,str) or cid not in case_map or type(rep) is not int or rep < 0:
-            raise ValueError("invalid prediction identifier")
-        key = (model,cid,rep)
-        if key in seen:
-            raise ValueError(f"duplicate prediction: {key}")
-        seen.add(key)
-        row = make_row(case_map[cid],model,rep,r.get("answer"),fields=fields)
-        if args.include_answers:
-            row["answer"] = r.get("answer")
-        rows.append(row)
-    if not rows:
-        raise ValueError("no predictions")
-    # Require a full suite for every observed model/repeat combination.
-    model_repeats = {(r["model"],r["repeat"]) for r in rows}
-    repeats_by_model = {m: {r for mm,r in model_repeats if mm==m} for m,_ in model_repeats}
-    if len({frozenset(reps) for reps in repeats_by_model.values()}) != 1:
-        raise ValueError("all models must have identical repeat sets")
-    missing = [(m,cid,r) for m,r in sorted(model_repeats) for cid in case_map if (m,cid,r) not in seen]
-    if missing:
-        raise ValueError(f"missing {len(missing)} predictions; first: {missing[0]}")
-    return rows, {"mode":"recorded_predictions", "predictions_note":"No live inference performed"}
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="command",required=True)
-    for name in ("run","score"):
-        sub = subs.add_parser(name)
+    for name, description in (
+        ("run", "Query a chat-completions server"),
+        ("score", "Score recorded JSONL predictions"),
+        ("compare", "Re-score one or more matching live reports offline"),
+    ):
+        sub = subs.add_parser(name, help=description)
         sub.add_argument("--dataset",type=Path,required=True)
         sub.add_argument("--output",type=Path,required=True)
         sub.add_argument("--datetime-field", action="append", default=[], metavar="NAME",
@@ -185,6 +147,9 @@ def main(argv=None):
             sub.add_argument("--api-key-env", help="Key variable (default: none locally, OPENAI_API_KEY remotely)")
             sub.add_argument("--allow-remote",action="store_true")
             sub.add_argument("--model-notes",default="",help="Record quantization, backend, hardware, context, warm/cold")
+        elif name == "compare":
+            sub.add_argument("--report", type=Path, action="append", required=True,
+                             help="Live report saved with --include-answers (repeatable)")
         else:
             sub.add_argument("--predictions",type=Path,required=True)
     args = parser.parse_args(argv)
@@ -192,9 +157,16 @@ def main(argv=None):
         inputs = [args.dataset]
         if args.command == "score":
             inputs.append(args.predictions)
+        elif args.command == "compare":
+            inputs.extend(args.report)
         check_output(args.output, inputs)
         cases,digest = load_dataset(args.dataset)
-        rows,config = run(args,cases) if args.command=="run" else offline(args,cases)
+        if args.command == "run":
+            rows, config = run(args, cases)
+        elif args.command == "score":
+            rows, config = offline(args, cases)
+        else:
+            rows, config = compare(args, cases, digest)
         config["datetime_fields"] = sorted(set(args.datetime_field))
         report = {"benchmark_version":__version__,"prompt_version":PROMPT_VERSION,
                   "dataset_sha256":digest,"created_utc":utc_now(),

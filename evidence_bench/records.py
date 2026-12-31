@@ -1,0 +1,146 @@
+"""Score complete prediction grids and replay saved live reports without inference."""
+from __future__ import annotations
+
+import hashlib
+import re
+
+from .core import PROMPT_VERSION, score
+from .files import parse_json_strict
+from .values import datetime_fields
+
+
+def make_row(case, model, repeat, answer, elapsed=None, transport_error=None, usage=None, finish=None, *, fields=frozenset()):
+    row = {"case_id":case["id"], "field":case["field"], "model":model, "repeat":repeat,
+           "elapsed_ms":elapsed, "usage":usage, "finish_reason":finish, **score(case,answer,datetime_fields=fields)}
+    if transport_error:
+        row["error"] = transport_error
+        row["failure_reasons"] = [transport_error]
+    return row
+
+
+def _key(record, case_map, *, live=False):
+    if not isinstance(record, dict) or "answer" not in record:
+        hint = "Use --include-answers on the original run" if live else "Use null for an explicit failure"
+        raise ValueError(f"Missing answer. {hint}")
+    model = record.get("model")
+    cid = record.get("case_id")
+    repeat = record.get("repeat", None if live else 0)
+    if (not isinstance(model, str) or not model.strip() or not isinstance(cid, str)
+            or cid not in case_map or type(repeat) is not int or repeat < 0):
+        raise ValueError("Invalid prediction identifier")
+    return model, cid, repeat
+
+
+def offline(args, cases):
+    fields = datetime_fields(cases, args.datetime_field)
+    case_map = {c["id"]: c for c in cases}
+    rows, seen, models, repeats = [], set(), set(), set()
+    raw = args.predictions.read_bytes()
+    for line in raw.decode("utf-8").split("\n"):
+        if not line.strip():
+            continue
+        record = parse_json_strict(line)
+        key = model, cid, repeat = _key(record, case_map)
+        if key in seen:
+            raise ValueError(f"Duplicate prediction: {key}")
+        seen.add(key)
+        models.add(model)
+        repeats.add(repeat)
+        row = make_row(case_map[cid], model, repeat, record["answer"], fields=fields)
+        if args.include_answers:
+            row["answer"] = record["answer"]
+        rows.append(row)
+    if not rows:
+        raise ValueError("No predictions")
+    # Keys are unique and valid, so equal cardinality implies the full grid.
+    missing = len(models) * len(repeats) * len(cases) - len(seen)
+    if missing:
+        raise ValueError(f"Missing {missing} predictions across models, cases and repeats")
+    return rows, {
+        "mode": "recorded_predictions", "predictions_note": "No live inference performed",
+        "predictions_sha256": hashlib.sha256(raw).hexdigest(),
+        "models": sorted(models), "repeats": len(repeats),
+    }
+
+
+def _live_settings(report, digest, case_count):
+    if not isinstance(report, dict) or report.get("dataset_sha256") != digest:
+        raise ValueError("Report dataset SHA-256 does not match the dataset")
+    if report.get("prompt_version") != PROMPT_VERSION:
+        raise ValueError("Incompatible prompt version")
+    if type(report.get("case_count")) is not int or report["case_count"] != case_count:
+        raise ValueError("Incompatible case count")
+    cfg = report.get("config")
+    if not isinstance(cfg, dict) or cfg.get("mode") != "live":
+        raise ValueError("Only original live reports can be replayed")
+    models = cfg.get("models")
+    if (not isinstance(models, list) or not models
+            or not all(isinstance(m, str) and m.strip() for m in models)
+            or len(models) != len(set(models))):
+        raise ValueError("Expected distinct model IDs")
+    settings = {}
+    for key in ("repeats", "max_tokens", "max_chars"):
+        if type(cfg.get(key)) is not int or cfg[key] < 1:
+            raise ValueError(f"Invalid source setting: {key}")
+        settings[key] = cfg[key]
+    for key in ("temperature", "timeout_seconds"):
+        if type(cfg.get(key)) not in (int, float) or cfg[key] < 0:
+            raise ValueError(f"Invalid source setting: {key}")
+        settings[key] = cfg[key]
+    if settings["timeout_seconds"] == 0:
+        raise ValueError("Invalid timeout")
+    rows = report.get("rows")
+    if not isinstance(rows, list) or len(rows) != len(models) * settings["repeats"] * case_count:
+        raise ValueError("Incomplete or oversized live report")
+    return models, settings
+
+
+def _replay_row(record, case, model, repeat, fields):
+    elapsed = record.get("elapsed_ms")
+    if type(elapsed) not in (int, float) or elapsed < 0 or elapsed > 1e15:
+        raise ValueError("Invalid source latency")
+    error = record.get("error")
+    if error == "invalid_answer_schema":
+        error = None  # The scoring function checks the schema again.
+    if error is not None and (
+        record["answer"] is not None or not isinstance(error, str)
+        or not re.fullmatch(r"connection_or_timeout|invalid_response|http_[0-9]{3}", error)
+    ):
+        raise ValueError("Invalid transport error in source")
+    row = make_row(case, model, repeat, record["answer"], elapsed, error,
+                   record.get("usage"), record.get("finish_reason"), fields=fields)
+    if record.get("decision") != row["decision"] or record.get("error") != row["error"]:
+        raise ValueError(f"Original strict result disagrees with saved answer for {case['id']}")
+    row["started_utc"] = record.get("started_utc")
+    return row
+
+
+def compare(args, cases, digest):
+    fields = datetime_fields(cases, args.datetime_field)
+    case_map = {c["id"]: c for c in cases}
+    rows, sources, models = [], [], []
+    shared = None
+    for path in args.report:
+        raw = path.read_bytes()
+        report = parse_json_strict(raw.decode("utf-8"))
+        batch, settings = _live_settings(report, digest, len(cases))
+        if shared is not None and shared != settings:
+            raise ValueError("Reports use different repeats, limits, timeout or temperature")
+        if set(batch).intersection(models):
+            raise ValueError("A model ID occurs in multiple reports")
+        shared = settings
+        models.extend(batch)
+        seen = set()
+        for record in report["rows"]:
+            key = model, cid, repeat = _key(record, case_map, live=True)
+            if model not in batch or repeat >= settings["repeats"] or key in seen:
+                raise ValueError("Unexpected or duplicate live prediction")
+            seen.add(key)
+            row = _replay_row(record, case_map[cid], model, repeat, fields)
+            if args.include_answers:
+                row["answer"] = record["answer"]
+            rows.append(row)
+        sources.append({"report_sha256": hashlib.sha256(raw).hexdigest(),
+                        "models": batch, "benchmark_version": report.get("benchmark_version"),
+                        "created_utc": report.get("created_utc")})
+    return rows, {"mode": "replay", "sources": sources, "models": models, **shared}
