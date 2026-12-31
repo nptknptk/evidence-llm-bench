@@ -1,0 +1,191 @@
+"""Run a benchmark against a chat-completions API or score recorded predictions."""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import platform
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from . import __version__
+from .core import load_dataset, prompt, score, summarize, PROMPT_VERSION
+
+
+def utc_now():
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+
+def parse_json_strict(s):
+    def pairs(xs):
+        obj = {}
+        for k, v in xs:
+            if k in obj:
+                raise ValueError(f"duplicate JSON key: {k}")
+            obj[k] = v
+        return obj
+    def invalid_constant(s):
+        raise ValueError("Non-standard JSON constant")
+    return json.loads(s, object_pairs_hook=pairs, parse_constant=invalid_constant)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def call_model(endpoint, model, messages, max_tokens, timeout, api_key):
+    body = json.dumps({"model":model, "messages":messages,
+                       "temperature":0, "max_tokens":max_tokens, "stream":False}).encode()
+    headers = {"Content-Type":"application/json"}
+    if api_key:
+        headers["Authorization"] = "Bearer " + api_key
+    req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
+    start = time.monotonic()
+    try:
+        # Never forward credentials or documents to an HTTP redirect destination.
+        with urllib.request.build_opener(NoRedirect()).open(req, timeout=timeout) as response:
+            raw = response.read(8 * 1024 * 1024 + 1)
+        if len(raw) > 8 * 1024 * 1024:
+            raise ValueError("response too large")
+        data = parse_json_strict(raw.decode("utf-8"))
+        choice = data["choices"][0]
+        content = choice["message"]["content"]
+        if not isinstance(content, str):
+            raise ValueError("invalid content")
+        answer = parse_json_strict(content)
+        return answer, None, (time.monotonic()-start)*1000, data.get("usage"), choice.get("finish_reason")
+    except urllib.error.HTTPError as e:
+        error = f"http_{e.code}"
+    except (TimeoutError, urllib.error.URLError):
+        error = "connection_or_timeout"
+    except (ValueError, KeyError, TypeError, IndexError, UnicodeError):
+        error = "invalid_response"
+    return None, error, (time.monotonic()-start)*1000, None, None
+
+
+def check_endpoint(base, allow_remote):
+    u = urllib.parse.urlsplit(base)
+    if u.scheme not in ("http","https") or not u.hostname or u.username or u.password or u.query or u.fragment:
+        raise ValueError("base URL must be an HTTP(S) URL without credentials, query or fragment")
+    if u.hostname not in ("localhost","127.0.0.1","::1") and not allow_remote:
+        raise ValueError("Remote endpoint requires --allow-remote: documents will be transmitted to it")
+    if u.scheme != "https" and u.hostname not in ("localhost","127.0.0.1","::1"):
+        print("Warning: remote HTTP transmits documents and credentials without TLS.",file=sys.stderr)
+    return base.rstrip("/") + "/chat/completions"
+
+
+def make_row(case, model, repeat, answer, elapsed=None, transport_error=None, usage=None, finish=None):
+    row = {"case_id":case["id"], "field":case["field"], "model":model, "repeat":repeat,
+           "elapsed_ms":elapsed, "usage":usage, "finish_reason":finish, **score(case,answer)}
+    if transport_error:
+        row["error"] = transport_error
+    return row
+
+
+def run(args, cases):
+    endpoint = check_endpoint(args.base_url, args.allow_remote)
+    if len(set(args.model)) != len(args.model):
+        raise ValueError("model names must be distinct")
+    if args.repeats < 1 or args.max_chars < 1 or args.max_tokens < 1 or args.timeout <= 0:
+        raise ValueError("repeats, max-chars, max-tokens and timeout must be positive")
+    prompts = {c["id"]:prompt(c) for c in cases}
+    for cid, msgs in prompts.items():
+        if sum(len(m["content"]) for m in msgs) > args.max_chars:
+            raise ValueError(f"{cid}: oversize prompt; refusing to truncate or run a partial comparison")
+    api_key = os.environ.get(args.api_key_env)
+    rows = []
+    for repeat in range(args.repeats):
+        order = args.model[repeat % len(args.model):] + args.model[:repeat % len(args.model)]
+        for c in cases:
+            for model in order:
+                started = utc_now()
+                answer, error, elapsed, usage, finish = call_model(
+                    endpoint, model, prompts[c["id"]], args.max_tokens, args.timeout, api_key)
+                row = make_row(c,model,repeat,answer,elapsed,error,usage,finish)
+                row["started_utc"] = started
+                if args.include_answers:
+                    row["answer"] = answer
+                rows.append(row)
+                print(f"{model} | {c['id']} | {row['decision']}",file=sys.stderr)
+    return rows, {"mode":"live", "models":args.model,"endpoint":endpoint,"repeats":args.repeats,
+                  "temperature":0,"max_tokens":args.max_tokens,"max_chars":args.max_chars,
+                  "timeout_seconds":args.timeout, "model_notes":args.model_notes}
+
+
+def offline(args,cases):
+    case_map = {c["id"]:c for c in cases}
+    rows, seen = [], set()
+    for line in args.predictions.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        r = parse_json_strict(line)
+        if not isinstance(r,dict):
+            raise ValueError("prediction must be an object")
+        model,cid,rep = r.get("model"),r.get("case_id"),r.get("repeat",0)
+        if not isinstance(model,str) or not model.strip() or not isinstance(cid,str) or cid not in case_map or type(rep) is not int or rep < 0:
+            raise ValueError("invalid prediction identifier")
+        key = (model,cid,rep)
+        if key in seen:
+            raise ValueError(f"duplicate prediction: {key}")
+        seen.add(key)
+        row = make_row(case_map[cid],model,rep,r.get("answer"))
+        if args.include_answers:
+            row["answer"] = r.get("answer")
+        rows.append(row)
+    if not rows:
+        raise ValueError("no predictions")
+    # Require a full suite for every observed model/repeat combination.
+    model_repeats = {(r["model"],r["repeat"]) for r in rows}
+    repeats_by_model = {m: {r for mm,r in model_repeats if mm==m} for m,_ in model_repeats}
+    if len({frozenset(reps) for reps in repeats_by_model.values()}) != 1:
+        raise ValueError("all models must have identical repeat sets")
+    missing = [(m,cid,r) for m,r in sorted(model_repeats) for cid in case_map if (m,cid,r) not in seen]
+    if missing:
+        raise ValueError(f"missing {len(missing)} predictions; first: {missing[0]}")
+    return rows, {"mode":"recorded_predictions", "predictions_note":"No live inference performed"}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    subs = parser.add_subparsers(dest="command",required=True)
+    for name in ("run","score"):
+        sub = subs.add_parser(name)
+        sub.add_argument("--dataset",type=Path,required=True)
+        sub.add_argument("--output",type=Path,required=True)
+        sub.add_argument("--include-answers",action="store_true",help="Include model answers; can contain private text")
+        if name == "run":
+            sub.add_argument("--base-url",default="http://127.0.0.1:1234/v1")
+            sub.add_argument("--model",action="append",required=True,help="Exact server model ID; repeat for comparisons")
+            sub.add_argument("--repeats",type=int,default=3)
+            sub.add_argument("--max-tokens",type=int,default=1024)
+            sub.add_argument("--max-chars",type=int,default=24000)
+            sub.add_argument("--timeout",type=float,default=180)
+            sub.add_argument("--api-key-env",default="OPENAI_API_KEY")
+            sub.add_argument("--allow-remote",action="store_true")
+            sub.add_argument("--model-notes",default="",help="Record quantization, backend, hardware, context, warm/cold")
+        else:
+            sub.add_argument("--predictions",type=Path,required=True)
+    args = parser.parse_args(argv)
+    try:
+        cases,digest = load_dataset(args.dataset)
+        rows,config = run(args,cases) if args.command=="run" else offline(args,cases)
+        report = {"benchmark_version":__version__,"prompt_version":PROMPT_VERSION,
+                  "dataset_sha256":digest,"created_utc":utc_now(),
+                  "python":platform.python_version(),"host_platform":platform.system(),
+                  "case_count":len(cases),"config":config,"summary":summarize(rows),"rows":rows}
+        args.output.parent.mkdir(parents=True,exist_ok=True)
+        args.output.write_text(json.dumps(report,indent=2,ensure_ascii=False,allow_nan=False)+"\n",encoding="utf-8")
+        print(json.dumps(report["summary"],indent=2,ensure_ascii=False,allow_nan=False))
+        return 0
+    except (ValueError,OSError) as exc:
+        print(f"Error: {exc}",file=sys.stderr)
+        return 2
+
+if __name__ == "__main__":
+    raise SystemExit(main())

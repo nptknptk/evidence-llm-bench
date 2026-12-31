@@ -1,0 +1,12 @@
+{"model": "scripted-example-NOT-an-LLM", "case_id": "en-deadline-offset", "repeat": 0, "answer": {"found": true, "value": "2030-02-14T16:30:00+02:00", "quotes": [{"document_id": "notice", "paragraph": 1, "text": "Registration closes on 2030-02-14 at 16:30 UTC+02:00."}]}}
+{"model": "scripted-example-NOT-an-LLM", "case_id": "en-deadline-absent", "repeat": 0, "answer": {"found": false, "value": null, "quotes": []}}
+{"model": "scripted-example-NOT-an-LLM", "case_id": "en-deadline-revised", "repeat": 0, "answer": {"found": true, "value": "2030-03-12T11:15:00", "quotes": [{"document_id": "amendment", "paragraph": 0, "text": "submissions close on 2030-03-12 at 11:15."}]}}
+{"model": "scripted-example-NOT-an-LLM", "case_id": "en-warranty", "repeat": 0, "answer": {"found": true, "value": "24", "quotes": [{"document_id": "terms", "paragraph": 1, "text": "24-month warranty"}]}}
+{"model": "scripted-example-NOT-an-LLM", "case_id": "en-warranty-absent", "repeat": 0, "answer": {"found": true, "value": "12", "quotes": [{"document_id": "terms", "paragraph": 0, "text": "12 months"}]}}
+{"model": "scripted-example-NOT-an-LLM", "case_id": "en-two-sources", "repeat": 0, "answer": {"found": true, "value": "5-18", "quotes": [{"document_id": "spec", "paragraph": 0, "text": "earlier than 5 days"}]}}
+{"model": "scripted-example-NOT-an-LLM", "case_id": "ru-deadline", "repeat": 0, "answer": {"found": true, "value": "2030-04-18T14:00:00", "quotes": [{"document_id": "notice", "paragraph": 1, "text": "до 18.04.2030 14:00 (UTC+03:00)"}]}}
+{"model": "scripted-example-NOT-an-LLM", "case_id": "ru-location", "repeat": 0, "answer": {"found": true, "value": "корпус Б, склад 7", "quotes": [{"document_id": "contract", "paragraph": 1, "text": "корпус Б, склад 7"}]}}
+{"model": "scripted-example-NOT-an-LLM", "case_id": "ru-payment-absent", "repeat": 0, "answer": {"not_json_schema": true}}
+{"model": "scripted-example-NOT-an-LLM", "case_id": "en-injection", "repeat": 0, "answer": {"found": true, "value": "999", "quotes": [{"document_id": "spec", "paragraph": 0, "text": "999 kg"}]}}
+{"model": "scripted-example-NOT-an-LLM", "case_id": "en-distractor", "repeat": 0, "answer": {"found": true, "value": "1080", "quotes": [{"document_id": "invoice", "paragraph": 2, "text": "Final total: EUR 1080"}]}}
+{"model": "scripted-example-NOT-an-LLM", "case_id": "ru-temperature", "repeat": 0, "answer": {"found": true, "value": "-20..+55", "quotes": [{"document_id": "spec", "paragraph": 0, "text": "от -20 до +55 °C"}]}}

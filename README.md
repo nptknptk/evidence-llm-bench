@@ -1,0 +1,121 @@
+# Evidence LLM Bench
+
+A small, local-first benchmark for **evidence-grounded document extraction**. Compare language models on the same reviewed examples and check not just their answer, but whether their cited text actually exists at the claimed document and paragraph.
+
+Early-stage project (v0.1.0); no claims of broad adoption or model superiority.
+
+## Why this exists
+
+For tasks like contract review, form parsing and document analysis, a plausible answer is not enough. This tool evaluates a structured answer against an independently reviewed value and supporting evidence. It is designed to work with local model servers or an explicitly chosen chat-completions API, without requiring a production database or uploading documents by default.
+
+## Quick start (Python 3.10+)
+
+No dependencies for the core CLI. From the repository root:
+
+```bash
+python -m unittest discover -s tests -v
+python -m evidence_bench score \
+  --dataset examples/synthetic.json \
+  --predictions examples/scripted_predictions.jsonl \
+  --output reports/scripted.json
+```
+
+The example predictions are deliberately **hand-scripted** to exercise correct, wrong and malformed responses. They are NOT model outputs and their score is NOT an LLM benchmark result.
+
+### Test actual models
+
+Start your OpenAI-compatible inference server first (for example a local model runner). Replace the model IDs with the IDs exposed by the server.
+
+```bash
+python -m evidence_bench run \
+  --dataset examples/synthetic.json \
+  --base-url http://127.0.0.1:1234/v1 \
+  --model model-id-a --model model-id-b \
+  --repeats 3 \
+  --model-notes "Hardware, backend, quantization, context and cold/warm settings" \
+  --output reports/comparison.json
+```
+
+An optional API key is read from the environment variable named by `--api-key-env` (default: `OPENAI_API_KEY`), never from the dataset. By default, non-loopback endpoints are refused. Pass `--allow-remote` only when you are authorized to send the source documents to that endpoint. Remote HTTPS is recommended. Raw model responses are omitted from reports by default; opt in with `--include-answers` only if safe.
+
+Optional install: `python -m pip install .`, then use `evidence-bench` instead of `python -m evidence_bench`.
+
+## Dataset format
+
+See [examples/synthetic.json](examples/synthetic.json). Twelve fictional examples in English and Russian cover deadlines, revised terms, absence, distractors, multiple documents and embedded prompt injection. All are synthetic; no production data is included. This tiny set is a smoke test, not statistically representative.
+
+Each case has a unique ID, field, extraction instruction, ordered paragraphs with stable document IDs, explicit approval and a gold answer. Paragraph indices start at zero.
+
+```json
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "sample-001",
+      "field": "warranty",
+      "instruction": "Return the warranty duration in months as a number string.",
+      "approved": true,
+      "documents": [
+        {"id": "contract", "paragraphs": ["Warranty: 24 months."]}
+      ],
+      "gold": {
+        "found": true,
+        "value": "24",
+        "quotes": [
+          {"document_id": "contract", "paragraph": 0, "text": "24 months"}
+        ]
+      }
+    }
+  ]
+}
+```
+
+An absent field has `{"found": false, "value": null, "quotes": []}`. Approve each case only after a human has independently checked the full source, revision and annotations. Do not treat previous model results as gold. The runner validates all annotations, sends only task and document text to the model, and refuses oversize prompts instead of silently truncating context. Character cap is not a token cap; check each server's actual context window separately.
+
+## Metrics
+
+| Metric | Definition |
+|---|---|
+| Strict accuracy | Correct present answers **and** correct absence / all attempts, including errors |
+| Presence precision/recall (parsed) | Binary found/not-found, restricted to schema-valid responses; errors reported separately |
+| Quote validity | Share of claimed quotes that are substrings of the specified paragraph after NFC and whitespace normalization |
+| Evidence recall | Gold evidence spans covered by valid returned quotes / all expected spans, including missed/error cases |
+| p50 / p95 latency | Nearest-rank elapsed time for parsed responses only; errors and sample counts reported |
+| Usage | API-provided token counts, if present, stored per attempt |
+
+A present answer is strictly correct only if its normalized value matches gold, every cited quote exists at the specified location, and all gold evidence is covered. This is intentionally deterministic. An existing quote might still be irrelevant, and exact matching does not understand synonyms or equivalent date representations; use expert review for semantic tasks. Undefined metrics are JSON null. No fabricated zeroes for missing timings.
+
+### Reproducibility
+
+- Preserve the original dataset and its SHA-256 (recorded in each report).
+- Record backend/model version, quantization, hardware, context length, temperature and limits. Model IDs alone cannot prove version equivalence.
+- Use the same reviewed context for every model, with the same repeat count. The runner rotates model order on each repeat; it cannot force identical caching or hardware.
+- Separate model loading, warm-up, warm inference and idle resource baselines. Sequential requests measure end-to-end HTTP latency, not time-to-first-token or pure forward-pass performance.
+- Repeats are not independent documents. Do not infer model superiority from this small demo.
+- Store reports privately if documents or answers contain sensitive content.
+
+## Optional local resource sampling
+
+On the inference host, install `psutil` and monitor the model server PID during a run:
+
+```bash
+python -m pip install psutil
+python tools/monitor_resources.py SERVER_PID --output resources.csv --interval 0.5
+```
+
+The CSV provides UTC timestamps, process count, summed RSS and summed process CPU percent. Compare timestamps against per-request `started_utc` and elapsed time. RSS can double-count shared pages; CPU can exceed 100% on multithreaded systems. The first CPU sample and incomplete measurements are blank. GPU/VRAM, Apple unified-memory allocation and automatic joining are not measured. Record an idle baseline and keep unrelated workloads off the host.
+
+## Offline scoring
+
+Use JSONL records with `model`, `case_id`, optional zero-based `repeat`, and `answer`. Every model must have predictions for the same cases and repeats. Missing entries fail validation; an explicit null answer can represent a failure. Offline reports never claim measured latency.
+
+## Limits and roadmap
+
+- Single-field extraction, one exact canonical value, independently reviewed evidence; no semantic LLM judge.
+- No live inference results are bundled. Unit tests use a local mock server.
+- Next: token-budget validation, richer telemetry and automatic joins, secure n8n integration, more diverse reviewed fixtures, per-model hardware/setup reproducibility and reporting.
+- Contributions welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

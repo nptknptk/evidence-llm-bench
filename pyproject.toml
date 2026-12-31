@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "evidence-llm-bench"
+version = "0.1.0"
+description = "Reproducible, evidence-grounded LLM document extraction evaluation"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+license = {text = "MIT"}
+
+[project.scripts]
+evidence-bench = "evidence_bench.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["evidence_bench*"]
