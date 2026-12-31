@@ -7,7 +7,8 @@ import math
 import unicodedata
 from collections import Counter
 from pathlib import Path
-from statistics import mean
+
+from .values import same_timestamp
 
 PROMPT_VERSION = "1"
 SCHEMA_VERSION = 1
@@ -114,29 +115,55 @@ def prompt(case: dict) -> list[dict]:
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
-def score(case: dict, answer: object) -> dict:
+def score(case: dict, answer: object, *, datetime_fields=frozenset()) -> dict:
     gold = case["gold"]
     out = {"expected_found": gold["found"], "predicted_found": None, "decision": "error",
            "value_correct": None, "quote_valid": 0, "quote_total": 0,
            "evidence_covered": 0, "evidence_total": len(gold["quotes"]), "error": None}
+    out.update(equivalent_decision="error", value_match=None, failure_reasons=[])
     if not valid_answer(answer):
+        out["failure_reasons"] = ["invalid_answer_schema"]
         out["error"] = "invalid_answer_schema"
         return out
     out["predicted_found"] = answer["found"]
     if not answer["found"]:
         out["decision"] = "missed" if gold["found"] else "absent"
         out["value_correct"] = not gold["found"]
+        out["equivalent_decision"] = out["decision"]
+        if gold["found"]:
+            out["failure_reasons"] = ["missed"]
         return out
     qs = answer["quotes"]
-    valid = [quote_valid(q, documents(case)) for q in qs]
+    docs = documents(case)
+    valid = [quote_valid(q, docs) for q in qs]
     covered = sum(any(ok and g["document_id"] == q["document_id"]
                       and g["paragraph"] == q["paragraph"]
                       and normalize(g["text"]) in normalize(q["text"])
                       for q, ok in zip(qs, valid)) for g in gold["quotes"])
-    value_ok = gold["found"] and normalize(answer["value"]) == normalize(gold["value"])
+    actual = normalize(answer["value"])
+    expected = normalize(gold["value"]) if gold["found"] else None
+    value_ok = expected == actual
+    reasons = out["failure_reasons"]
+    if not gold["found"]:
+        reasons.append("false_positive")
+    elif value_ok:
+        out["value_match"] = "exact"
+    elif case["field"] in datetime_fields and same_timestamp(expected, actual):
+        out["value_match"] = "equivalent"
+        reasons.append("datetime_format")
+    else:
+        out["value_match"] = "different"
+        reasons.append("value_mismatch")
+    if not all(valid):
+        reasons.append("invalid_quote")
+    if covered < len(gold["quotes"]):
+        reasons.append("incomplete_evidence")
+    evidence_ok = all(valid) and covered == len(gold["quotes"])
     out.update(value_correct=value_ok, quote_valid=sum(valid), quote_total=len(qs),
                evidence_covered=covered)
-    out["decision"] = "correct" if value_ok and all(valid) and covered == len(gold["quotes"]) else "wrong"
+    out["decision"] = "correct" if value_ok and evidence_ok else "wrong"
+    equivalent_ok = out["value_match"] in ("exact", "equivalent")
+    out["equivalent_decision"] = "correct" if equivalent_ok and evidence_ok else "wrong"
     return out
 
 
@@ -167,6 +194,8 @@ def summarize(rows: list[dict]) -> list[dict]:
     result = []
     for model, rs in groups.items():
         decisions = Counter(r["decision"] for r in rs)
+        equivalent = Counter(r.get("equivalent_decision", r["decision"]) for r in rs)
+        reasons = Counter(reason for r in rs for reason in r.get("failure_reasons", ()))
         valid = [r for r in rs if r["decision"] != "error"]
         # Presence decision metrics use parsed responses; errors are separate and penalize overall accuracy.
         tp = sum(r["expected_found"] and r["predicted_found"] is True for r in valid)
@@ -176,6 +205,9 @@ def summarize(rows: list[dict]) -> list[dict]:
         result.append({
             "model": model, "n": len(rs),
             "accuracy": ratio(decisions["correct"]+decisions["absent"], len(rs)),
+            "equivalent_accuracy": ratio(equivalent["correct"]+equivalent["absent"], len(rs)),
+            "format_only": equivalent["correct"] - decisions["correct"],
+            "failure_counts": dict(sorted(reasons.items())),
             "errors": decisions["error"], "decisions": {d: decisions[d] for d in ("correct","absent","wrong","missed","error")},
             "presence_precision_parsed": ratio(tp, tp+fp), "presence_recall_parsed": ratio(tp,tp+fn),
             "quote_validity": ratio(sum(r["quote_valid"] for r in rs), sum(r["quote_total"] for r in rs)),

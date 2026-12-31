@@ -14,6 +14,7 @@ import urllib.request
 from pathlib import Path
 
 from .budget import check_budget
+from .values import datetime_fields
 from . import __version__
 from .core import load_dataset, prompt, score, summarize, PROMPT_VERSION
 
@@ -85,15 +86,17 @@ def check_endpoint(base, allow_remote):
     return base.rstrip("/") + "/chat/completions"
 
 
-def make_row(case, model, repeat, answer, elapsed=None, transport_error=None, usage=None, finish=None):
+def make_row(case, model, repeat, answer, elapsed=None, transport_error=None, usage=None, finish=None, *, fields=frozenset()):
     row = {"case_id":case["id"], "field":case["field"], "model":model, "repeat":repeat,
-           "elapsed_ms":elapsed, "usage":usage, "finish_reason":finish, **score(case,answer)}
+           "elapsed_ms":elapsed, "usage":usage, "finish_reason":finish, **score(case,answer,datetime_fields=fields)}
     if transport_error:
         row["error"] = transport_error
+        row["failure_reasons"] = [transport_error]
     return row
 
 
 def run(args, cases):
+    fields = datetime_fields(cases, getattr(args, "datetime_field", None))
     endpoint = check_endpoint(args.base_url, args.allow_remote)
     if len(set(args.model)) != len(args.model):
         raise ValueError("model names must be distinct")
@@ -113,7 +116,7 @@ def run(args, cases):
                 started = utc_now()
                 answer, error, elapsed, usage, finish = call_model(
                     endpoint, model, prompts[c["id"]], args.max_tokens, args.timeout, api_key)
-                row = make_row(c,model,repeat,answer,elapsed,error,usage,finish)
+                row = make_row(c,model,repeat,answer,elapsed,error,usage,finish,fields=fields)
                 row["started_utc"] = started
                 if args.include_answers:
                     row["answer"] = answer
@@ -125,6 +128,7 @@ def run(args, cases):
 
 
 def offline(args,cases):
+    fields = datetime_fields(cases, getattr(args, "datetime_field", None))
     case_map = {c["id"]:c for c in cases}
     rows, seen = [], set()
     for line in args.predictions.read_text(encoding="utf-8").splitlines():
@@ -140,7 +144,7 @@ def offline(args,cases):
         if key in seen:
             raise ValueError(f"duplicate prediction: {key}")
         seen.add(key)
-        row = make_row(case_map[cid],model,rep,r.get("answer"))
+        row = make_row(case_map[cid],model,rep,r.get("answer"),fields=fields)
         if args.include_answers:
             row["answer"] = r.get("answer")
         rows.append(row)
@@ -164,6 +168,8 @@ def main(argv=None):
         sub = subs.add_parser(name)
         sub.add_argument("--dataset",type=Path,required=True)
         sub.add_argument("--output",type=Path,required=True)
+        sub.add_argument("--datetime-field", action="append", default=[], metavar="NAME",
+                         help="Also score omitted zero seconds for this exact field (repeatable)")
         sub.add_argument("--include-answers",action="store_true",help="Include model answers; can contain private text")
         if name == "run":
             sub.add_argument("--base-url",default="http://127.0.0.1:1234/v1")
@@ -183,6 +189,7 @@ def main(argv=None):
     try:
         cases,digest = load_dataset(args.dataset)
         rows,config = run(args,cases) if args.command=="run" else offline(args,cases)
+        config["datetime_fields"] = sorted(set(args.datetime_field))
         report = {"benchmark_version":__version__,"prompt_version":PROMPT_VERSION,
                   "dataset_sha256":digest,"created_utc":utc_now(),
                   "python":platform.python_version(),"host_platform":platform.system(),

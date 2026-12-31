@@ -2,7 +2,7 @@
 
 A small, local-first benchmark for **evidence-grounded document extraction**. Compare language models on the same reviewed examples and check not just their answer, but whether their cited text actually exists at the claimed document and paragraph.
 
-Early-stage project (v0.1.0); no claims of broad adoption or model superiority.
+Development version 0.2.0.dev0. The sample dataset is intended for smoke tests.
 
 ## Why this exists
 
@@ -94,11 +94,39 @@ Each case has a unique ID, field, extraction instruction, ordered paragraphs wit
 
 An absent field has `{"found": false, "value": null, "quotes": []}`. Approve each case only after a human has independently checked the full source, revision and annotations. Do not treat previous model results as gold. The runner validates all annotations, sends only task and document text to the model, and refuses oversize prompts instead of silently truncating context. Character cap is not a token cap; check each server's actual context window separately.
 
+## Strict and equivalent date-time scores
+
+The original `decision` and `accuracy` always use strict matching. Add
+`--datetime-field deadline --datetime-field "срок подачи"` to `run` or `score`
+to calculate a second score for the example dataset. The field names must
+match exactly. The option changes neither the dataset nor the prompt.
+
+| Gold | Answer | Strict | With date-time rule |
+|---|---|---|---|
+| `2030-02-14T16:30:00+02:00` | `2030-02-14T16:30+02:00` | Fail | Pass if evidence passes |
+| `2030-02-14T16:30:00+02:00` | `2030-02-14T14:30Z` | Fail | Fail |
+| `2030-02-14T16:30:15+02:00` | `2030-02-14T16:30+02:00` | Fail | Fail |
+
+The rule accepts only omission or addition of zero seconds in valid
+`YYYY-MM-DDTHH:MM[:SS]` values with an identical offset suffix (none, `Z`,
+or signed `HH:MM`). Select fields only if minute precision is appropriate.
+Unselected fields use strict matching. No time zone conversion, inferred
+offset, fuzzy match or model judge is involved. Incompatible gold values
+stop the run before inference. The selected fields are saved in
+`config.datetime_fields`.
+
+`value_match` is `exact`, `equivalent`, `different`, or null when the
+two values cannot be compared. `equivalent_decision` still requires all
+evidence. Multiple `failure_reasons` can apply to one attempt, so their
+counts need not add up to the number of failed attempts.
+
 ## Metrics
 
 | Metric | Definition |
 |---|---|
 | Strict accuracy | Correct present answers **and** correct absence / all attempts, including errors |
+| Equivalent accuracy | Same denominator and evidence rules, allowing only the selected date-time equivalence |
+| Format only | Strict failures that pass the second score with no other changes |
 | Presence precision/recall (parsed) | Binary found/not-found, restricted to schema-valid responses; errors reported separately |
 | Quote validity | Share of claimed quotes that are substrings of the specified paragraph after NFC and whitespace normalization |
 | Evidence recall | Gold evidence spans covered by valid returned quotes / all expected spans, including missed/error cases |
