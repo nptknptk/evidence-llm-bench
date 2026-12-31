@@ -17,12 +17,20 @@ class ResourceTests(TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.csv = Path(tmp.name) / "monitor.csv"
-        self.csv.write_text(HEADER + "".join((
-            f"{ORIGIN}00Z,1,1000,,False\n", f"{ORIGIN}01Z,2,900,77,True\n",
-            f"{ORIGIN}02Z,2,800,0,True\n", f"{ORIGIN}04Z,2,700,150,True\n",
-            f"{ORIGIN}05Z,2,600,50,True\n", f"{ORIGIN}06Z,2,,,False\n",
-            f"{ORIGIN}07Z,2,500,40,True\n",
-        )))
+        self.csv.write_text(
+            HEADER
+            + "".join(
+                (
+                    f"{ORIGIN}00Z,1,1000,,False\n",
+                    f"{ORIGIN}01Z,2,900,77,True\n",
+                    f"{ORIGIN}02Z,2,800,0,True\n",
+                    f"{ORIGIN}04Z,2,700,150,True\n",
+                    f"{ORIGIN}05Z,2,600,50,True\n",
+                    f"{ORIGIN}06Z,2,,,False\n",
+                    f"{ORIGIN}07Z,2,500,40,True\n",
+                )
+            )
+        )
 
     def test_half_open_window_and_time_weighted_cpu(self):
         rows = [attempt(1, 4000), attempt(5, 2100), attempt(8, 200)]
@@ -55,9 +63,13 @@ class ResourceTests(TestCase):
             join_resources([{"started_utc": ORIGIN + "01", "elapsed_ms": 1000}], self.csv)
 
     def test_incompatible_csv(self):
-        for text in ("unrelated", HEADER + "invalid", HEADER + f"{ORIGIN}01Z,1,10,nan,True\n",
-                     HEADER + f"{ORIGIN}01Z,1,-1,50,True\n",
-                     HEADER + (f"{ORIGIN}01Z,1,10,50,True\n" * 2)):
+        for text in (
+            "unrelated",
+            HEADER + "invalid",
+            HEADER + f"{ORIGIN}01Z,1,10,nan,True\n",
+            HEADER + f"{ORIGIN}01Z,1,-1,50,True\n",
+            HEADER + (f"{ORIGIN}01Z,1,10,50,True\n" * 2),
+        ):
             with self.subTest(text=text):
                 self.csv.write_text(text)
                 with self.assertRaises(ValueError):

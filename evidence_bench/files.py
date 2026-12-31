@@ -1,4 +1,5 @@
 """Lossless inputs and private, atomic report writes."""
+
 from __future__ import annotations
 
 import json
@@ -26,7 +27,9 @@ def _finite(text):
 
 def parse_json_strict(text: str):
     try:
-        data = json.loads(text, object_pairs_hook=_object, parse_constant=_finite, parse_float=_finite)
+        data = json.loads(
+            text, object_pairs_hook=_object, parse_constant=_finite, parse_float=_finite
+        )
         if "\\u" in text:
             # Escaped lone surrogates would break subsequent UTF-8 writes.
             json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -39,7 +42,9 @@ def check_output(output: Path, inputs) -> None:
     if output.is_symlink() or (output.exists() and not output.is_file()):
         raise ValueError("Output must be a regular file")
     for path in inputs:
-        if output.resolve() == path.resolve() or (output.exists() and path.exists() and output.samefile(path)):
+        if output.resolve() == path.resolve() or (
+            output.exists() and path.exists() and output.samefile(path)
+        ):
             raise ValueError("Refusing to overwrite an input file")
     output.parent.mkdir(parents=True, exist_ok=True)
 

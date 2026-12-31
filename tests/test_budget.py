@@ -9,8 +9,14 @@ from evidence_bench.cli import run
 class BudgetTests(unittest.TestCase):
     def setUp(self):
         self.args = SimpleNamespace(
-            model=["local"], tokenizer="local", context_window=5, max_tokens=2,
-            repeats=1, timeout=1, max_chars=5000, allow_remote=False,
+            model=["local"],
+            tokenizer="local",
+            context_window=5,
+            max_tokens=2,
+            repeats=1,
+            timeout=1,
+            max_chars=5000,
+            allow_remote=False,
             base_url="http://localhost/v1",
         )
 
@@ -21,8 +27,9 @@ class BudgetTests(unittest.TestCase):
         messages = [{"role": "user", "content": "Привет"}]
         result = check_budget(self.args, {"a": messages})
         self.assertEqual(result["prompt_tokens"], {"a": 3})
-        encode.assert_called_once_with(messages, tokenize=True,
-                                       add_generation_prompt=True, return_dict=False)
+        encode.assert_called_once_with(
+            messages, tokenize=True, add_generation_prompt=True, return_dict=False
+        )
 
     @patch("evidence_bench.cli.call_model")
     @patch("evidence_bench.budget.load_tokenizer")
@@ -34,8 +41,12 @@ class BudgetTests(unittest.TestCase):
         call.assert_not_called()
 
     def test_invalid_options(self):
-        for directory, limit, models in [(None, 5, ["x"]), ("dir", None, ["x"]),
-                                         ("dir", 0, ["x"]), ("dir", 5, ["x", "y"])]:
+        for directory, limit, models in [
+            (None, 5, ["x"]),
+            ("dir", None, ["x"]),
+            ("dir", 0, ["x"]),
+            ("dir", 5, ["x", "y"]),
+        ]:
             with self.subTest(limit=limit, models=models):
                 args = SimpleNamespace(tokenizer=directory, context_window=limit, model=models)
                 with self.assertRaises(ValueError):
@@ -52,11 +63,14 @@ class UsageTests(unittest.TestCase):
     def test_partial_usage(self):
         from evidence_bench.core import token_usage
 
-        usage = token_usage([
-            {"usage": {"prompt_tokens": 0, "total_tokens": 3}},
-            {"usage": {"prompt_tokens": True, "completion_tokens": -1, "total_tokens": 5}},
-            {"usage": None}, {},
-        ])
+        usage = token_usage(
+            [
+                {"usage": {"prompt_tokens": 0, "total_tokens": 3}},
+                {"usage": {"prompt_tokens": True, "completion_tokens": -1, "total_tokens": 5}},
+                {"usage": None},
+                {},
+            ]
+        )
         self.assertEqual(usage["total_tokens"], {"sum": 8, "samples": 2})
         self.assertEqual(usage["prompt_tokens"], {"sum": 0, "samples": 1})
         self.assertEqual(usage["completion_tokens"], {"sum": None, "samples": 0})

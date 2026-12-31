@@ -22,9 +22,23 @@ class CheckpointTests(TestCase):
         self.out = self.root / "result.json"
         self.dataset = self.root / "dataset.json"
         self.dataset.write_bytes(DATA.read_bytes())
-        self.base = ["run", "--model", "a", "--model", "b", "--repeats", "2",
-                     "--dataset", str(self.dataset), "--output", str(self.out),
-                     "--model-notes", "private-setup", "--checkpoint", str(self.db)]
+        self.base = [
+            "run",
+            "--model",
+            "a",
+            "--model",
+            "b",
+            "--repeats",
+            "2",
+            "--dataset",
+            str(self.dataset),
+            "--output",
+            str(self.out),
+            "--model-notes",
+            "private-setup",
+            "--checkpoint",
+            str(self.db),
+        ]
         self.cases = load_dataset(self.dataset)[0]
         self.reply = (self.cases[0]["gold"], None, 123, {"total_tokens": 40}, "stop")
         self.failure = (None, "http_503", 110, None, None)
@@ -34,7 +48,10 @@ class CheckpointTests(TestCase):
             return main([*self.base, *args])
 
     def interrupt(self, *args):
-        with patch("evidence_bench.cli.call_model", side_effect=[self.reply, self.failure, KeyboardInterrupt]):
+        with patch(
+            "evidence_bench.cli.call_model",
+            side_effect=[self.reply, self.failure, KeyboardInterrupt],
+        ):
             self.assertEqual(self.invoke(*args), 130)
         self.assertFalse(self.out.exists())
 
@@ -61,8 +78,13 @@ class CheckpointTests(TestCase):
         self.interrupt()
         with patch("evidence_bench.cli.call_model") as call:
             self.assertEqual(self.invoke(), 2)
-            for args in (["--include-answers"], ["--repeats", "1"], ["--datetime-field", "deadline"],
-                         ["--model-notes", "changed"], ["--max-tokens", "16"]):
+            for args in (
+                ["--include-answers"],
+                ["--repeats", "1"],
+                ["--datetime-field", "deadline"],
+                ["--model-notes", "changed"],
+                ["--max-tokens", "16"],
+            ):
                 with self.subTest(args=args):
                     self.assertEqual(self.invoke("--resume", *args), 2)
             self.dataset.write_bytes(DATA.read_bytes() + b"\n")
@@ -94,5 +116,17 @@ class CheckpointTests(TestCase):
         self.assertEqual(data["rows"][0]["answer"], self.cases[0]["gold"])
         self.assertIsNone(data["rows"][1]["answer"])
         with redirect_stdout(io.StringIO()):
-            self.assertEqual(main(["compare", "--dataset", str(self.dataset),
-                                   "--report", str(self.out), "--output", str(self.root / "replayed.json")]), 0)
+            self.assertEqual(
+                main(
+                    [
+                        "compare",
+                        "--dataset",
+                        str(self.dataset),
+                        "--report",
+                        str(self.out),
+                        "--output",
+                        str(self.root / "replayed.json"),
+                    ]
+                ),
+                0,
+            )

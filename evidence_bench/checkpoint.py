@@ -1,4 +1,5 @@
 """Optional transactional progress for long local runs."""
+
 from __future__ import annotations
 
 import hashlib
@@ -15,12 +16,16 @@ def _fingerprint(config, digest, include_answers):
     # Store only a compatibility fingerprint. Paths, credentials and notes
     # are not needed to recover an attempt.
     settings = [__version__, PROMPT_VERSION, digest, config, include_answers]
-    return hashlib.sha256(json.dumps(settings, sort_keys=True, allow_nan=False).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(settings, sort_keys=True, allow_nan=False).encode()
+    ).hexdigest()
 
 
 def _restore(db, fingerprint, schedule):
     if db.execute("SELECT fingerprint FROM run").fetchall() != [(fingerprint,)]:
-        raise ValueError("Checkpoint does not match the dataset, version, settings or answer policy")
+        raise ValueError(
+            "Checkpoint does not match the dataset, version, settings or answer policy"
+        )
     expected = iter(schedule)
     rows = []
     for index, raw in db.execute("SELECT ordinal, payload FROM attempts ORDER BY ordinal"):
@@ -29,8 +34,12 @@ def _restore(db, fingerprint, schedule):
             raise ValueError("Incomplete checkpoint sequence")
         repeat, case, model = item
         row = parse_json_strict(raw)
-        if (not isinstance(row, dict) or row.get("repeat") != repeat
-                or row.get("case_id") != case["id"] or row.get("model") != model):
+        if (
+            not isinstance(row, dict)
+            or row.get("repeat") != repeat
+            or row.get("case_id") != case["id"]
+            or row.get("model") != model
+        ):
             raise ValueError("Checkpoint attempts are out of order")
         rows.append(row)
     return rows
@@ -62,7 +71,9 @@ def progress(path, resume, config, digest, include_answers, schedule):
             db.execute("BEGIN IMMEDIATE")
             if not resume:
                 db.execute("CREATE TABLE run (fingerprint TEXT NOT NULL)")
-                db.execute("CREATE TABLE attempts (ordinal INTEGER PRIMARY KEY, payload TEXT NOT NULL)")
+                db.execute(
+                    "CREATE TABLE attempts (ordinal INTEGER PRIMARY KEY, payload TEXT NOT NULL)"
+                )
                 db.execute("INSERT INTO run VALUES (?)", (fingerprint,))
                 db.commit()
                 db.execute("BEGIN IMMEDIATE")

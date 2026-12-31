@@ -4,7 +4,7 @@ import io
 import json
 import re
 import tempfile
-from contextlib import redirect_stdout, redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
@@ -22,9 +22,16 @@ class ReportTests(TestCase):
         self.root = Path(tmp.name)
         self.output = self.root / "report.json"
         self.html = self.root / "report.html"
-        self.args = ["score", "--dataset", str(DATA), "--predictions",
-                     str(DATA.with_name("scripted_predictions.jsonl")),
-                     "--output", str(self.output), "--include-answers"]
+        self.args = [
+            "score",
+            "--dataset",
+            str(DATA),
+            "--predictions",
+            str(DATA.with_name("scripted_predictions.jsonl")),
+            "--output",
+            str(self.output),
+            "--include-answers",
+        ]
 
     def invoke(self, *args):
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
@@ -34,13 +41,13 @@ class ReportTests(TestCase):
         self.assertEqual(self.invoke("--html", str(self.html), "--html-lang", "ru"), 0)
         html = self.html.read_text()
         self.assertIn('lang="ru"', html)
-        self.assertIn('7/12', html)
-        self.assertIn('Без запуска моделей', html)
-        self.assertNotIn('С поправкой на формат', html)
+        self.assertIn("7/12", html)
+        self.assertIn("Без запуска моделей", html)
+        self.assertNotIn("С поправкой на формат", html)
         self.assertEqual(html.count("<details "), 12)
-        self.assertNotIn('Registration closes', html)
-        self.assertNotIn('https://', html)
-        script, = re.findall("<script>(.*?)</script>", html, re.S)
+        self.assertNotIn("Registration closes", html)
+        self.assertNotIn("https://", html)
+        (script,) = re.findall("<script>(.*?)</script>", html, re.S)
         sha = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
         self.assertIn("script-src 'sha256-" + sha + "'", html)
 
@@ -65,7 +72,21 @@ class ReportTests(TestCase):
     @patch("evidence_bench.cli.call_model")
     def test_distinct_outputs_required_before_inference(self, call):
         with redirect_stderr(io.StringIO()):
-            self.assertEqual(main(["run", "--model", "m", "--dataset", str(DATA),
-                                   "--output", str(self.output), "--html", str(self.output)]), 2)
+            self.assertEqual(
+                main(
+                    [
+                        "run",
+                        "--model",
+                        "m",
+                        "--dataset",
+                        str(DATA),
+                        "--output",
+                        str(self.output),
+                        "--html",
+                        str(self.output),
+                    ]
+                ),
+                2,
+            )
         call.assert_not_called()
         self.assertFalse(self.output.exists())

@@ -31,9 +31,23 @@ class ReplayTests(TestCase):
         replies[0][0]["value"] = "2030-02-14T16:30+02:00"
         replies[-1] = None, "http_503", 500, None, None
         with patch("evidence_bench.cli.call_model", side_effect=replies):
-            self.assertEqual(invoke("run", "--dataset", DATA, "--model", "a", "--repeats", 1,
-                                    "--model-notes", "private notes", "--include-answers",
-                                    "--output", self.source), 0)
+            self.assertEqual(
+                invoke(
+                    "run",
+                    "--dataset",
+                    DATA,
+                    "--model",
+                    "a",
+                    "--repeats",
+                    1,
+                    "--model-notes",
+                    "private notes",
+                    "--include-answers",
+                    "--output",
+                    self.source,
+                ),
+                0,
+            )
         self.original = json.loads(self.source.read_text())
         self.second = copy.deepcopy(self.original)
         self.second["config"]["models"] = ["b"]
@@ -42,8 +56,9 @@ class ReplayTests(TestCase):
 
     def replay(self, *args):
         with patch("evidence_bench.cli.call_model") as call:
-            rc = invoke("compare", "--dataset", DATA, "--report", self.source,
-                        "--output", self.out, *args)
+            rc = invoke(
+                "compare", "--dataset", DATA, "--report", self.source, "--output", self.out, *args
+            )
             call.assert_not_called()
             return rc
 
@@ -101,6 +116,12 @@ class ReplayTests(TestCase):
     def test_missing_or_duplicate_offline_prediction(self):
         path = self.root / "predictions.jsonl"
         lines = DATA.with_name("scripted_predictions.jsonl").read_text().splitlines()
-        for changed in (lines[1:], lines + lines[:1], lines + [lines[0].replace('"repeat": 0', '"repeat": 1')]):
+        for changed in (
+            lines[1:],
+            lines + lines[:1],
+            lines + [lines[0].replace('"repeat": 0', '"repeat": 1')],
+        ):
             path.write_text("\n".join(changed))
-            self.assertEqual(invoke("score", "--dataset", DATA, "--predictions", path, "--output", self.out), 2)
+            self.assertEqual(
+                invoke("score", "--dataset", DATA, "--predictions", path, "--output", self.out), 2
+            )

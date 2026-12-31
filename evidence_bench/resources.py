@@ -1,4 +1,5 @@
 """Align optional process-tree measurements to UTC request intervals."""
+
 from __future__ import annotations
 
 import csv
@@ -14,7 +15,9 @@ _COLUMNS = ["utc", "process_count", "rss_bytes_sum", "cpu_percent_sum", "complet
 def _time(value):
     if not isinstance(value, str):
         raise ValueError("Missing UTC timestamp")
-    parsed = datetime.fromisoformat(value.removesuffix("Z") + ("+00:00" if value.endswith("Z") else ""))
+    parsed = datetime.fromisoformat(
+        value.removesuffix("Z") + ("+00:00" if value.endswith("Z") else "")
+    )
     if parsed.tzinfo is None:
         raise ValueError("Resource alignment requires timestamps with UTC offsets")
     return parsed
@@ -67,11 +70,12 @@ def join_resources(rows, path):
         duration = weighted = 0.0
         for i in range(first + 1, stop):
             if cpu[i] is not None:
-                seconds = (times[i] - times[i-1]).total_seconds()
+                seconds = (times[i] - times[i - 1]).total_seconds()
                 duration += seconds
                 weighted += seconds * cpu[i]
         row["resources"] = {
-            "samples": stop - first, "rss_samples": len(rss),
+            "samples": stop - first,
+            "rss_samples": len(rss),
             "rss_peak_bytes": max(rss, default=None),
             "cpu_observed_seconds": duration,
             "cpu_mean_percent": weighted / duration if duration else None,
@@ -90,7 +94,9 @@ def summarize_resources(rows):
     duration = sum(s["cpu_observed_seconds"] for s in cpu)
     weighted = sum(s["cpu_observed_seconds"] * s["cpu_mean_percent"] for s in cpu)
     return {
-        "requests_with_rss": len(peaks), "rss_peak_bytes": max(peaks, default=None),
-        "requests_with_cpu": len(cpu), "cpu_observed_seconds": duration,
+        "requests_with_rss": len(peaks),
+        "rss_peak_bytes": max(peaks, default=None),
+        "requests_with_cpu": len(cpu),
+        "cpu_observed_seconds": duration,
         "cpu_mean_percent": weighted / duration if duration else None,
     }

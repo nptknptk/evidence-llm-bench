@@ -25,8 +25,14 @@ class ReviewTests(TestCase):
 
     def test_blind_sheet_and_no_implicit_approval(self):
         before = self.source.read_bytes()
-        args = ["validate", "--dataset", str(self.source), "--allow-drafts",
-                "--review-sheet", str(self.sheet)]
+        args = [
+            "validate",
+            "--dataset",
+            str(self.source),
+            "--allow-drafts",
+            "--review-sheet",
+            str(self.sheet),
+        ]
         output = io.StringIO()
         with redirect_stdout(output):
             self.assertEqual(main(args), 0)
@@ -61,8 +67,20 @@ class ReviewTests(TestCase):
     def test_drafts_do_not_run(self, call):
         with redirect_stderr(io.StringIO()):
             self.assertEqual(main(["validate", "--dataset", str(self.source)]), 2)
-            self.assertEqual(main(["run", "--model", "m", "--dataset", str(self.source),
-                                   "--output", str(self.sheet)]), 2)
+            self.assertEqual(
+                main(
+                    [
+                        "run",
+                        "--model",
+                        "m",
+                        "--dataset",
+                        str(self.source),
+                        "--output",
+                        str(self.sheet),
+                    ]
+                ),
+                2,
+            )
         call.assert_not_called()
         self.assertFalse(self.sheet.exists())
 

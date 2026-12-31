@@ -20,11 +20,16 @@ class TimestampTests(TestCase):
     def test_preserve_calendar_and_offset(self):
         expected = "2030-02-14T16:30:00+02:00"
         for value in (
-            "2030-02-14T16:30", "2030-02-14T16:30Z",
-            "2030-02-14T14:30+00:00", "2030-02-14T16:30-02:00",
-            "2030-02-14T16:31+02:00", "2030-02-14T16:30:01+02:00",
-            "2030-02-15T16:30+02:00", "2030-02-14 16:30+02:00",
-            "2030-02-14T16:30:00.000+02:00", "2030-02-14T16:30+0200",
+            "2030-02-14T16:30",
+            "2030-02-14T16:30Z",
+            "2030-02-14T14:30+00:00",
+            "2030-02-14T16:30-02:00",
+            "2030-02-14T16:31+02:00",
+            "2030-02-14T16:30:01+02:00",
+            "2030-02-15T16:30+02:00",
+            "2030-02-14 16:30+02:00",
+            "2030-02-14T16:30:00.000+02:00",
+            "2030-02-14T16:30+0200",
         ):
             with self.subTest(value=value):
                 self.assertFalse(same_timestamp(expected, value))
@@ -34,8 +39,15 @@ class TimestampTests(TestCase):
         self.assertTrue(same_timestamp("2030-01-02T00:00", "2030-01-02T00:00:00"))
 
     def test_malformed_timestamps_never_equivalent(self):
-        for value in ("2030-02-29T12:00", "2030-01-01T24:00", "2030-01-01T12:61",
-                      "2030-01-01T12:00+00:60", "2030-01-01T12:00-24:00", "x", ""):
+        for value in (
+            "2030-02-29T12:00",
+            "2030-01-01T24:00",
+            "2030-01-01T12:61",
+            "2030-01-01T12:00+00:60",
+            "2030-01-01T12:00-24:00",
+            "x",
+            "",
+        ):
             with self.subTest(value=value):
                 self.assertFalse(same_timestamp(value, value))
 
@@ -54,7 +66,9 @@ class RepresentationTests(TestCase):
             result = score(self.case, self.answer, datetime_fields=enabled)
             self.assertEqual(result["decision"], "wrong")
             self.assertFalse(result["value_correct"])
-            self.assertEqual(result["equivalent_decision"], "correct" if "deadline" in enabled else "wrong")
+            self.assertEqual(
+                result["equivalent_decision"], "correct" if "deadline" in enabled else "wrong"
+            )
         self.assertEqual(prompt(self.case), before)
 
     def test_format_does_not_rescue_invalid_quote(self):
@@ -62,16 +76,26 @@ class RepresentationTests(TestCase):
         row = make_row(self.case, "m", 0, self.answer, fields=self.fields)
         self.assertEqual(row["value_match"], "equivalent")
         self.assertEqual(row["equivalent_decision"], "wrong")
-        self.assertEqual(row["failure_reasons"], ["datetime_format", "invalid_quote", "incomplete_evidence"])
+        self.assertEqual(
+            row["failure_reasons"], ["datetime_format", "invalid_quote", "incomplete_evidence"]
+        )
         self.assertEqual(summarize([row])[0]["format_only"], 0)
 
     def test_mixed_denominator_and_reasons(self):
         absent = self.cases[1]
-        rows = [make_row(c, "m", i, answer, fields=self.fields)
-                for i, (c, answer) in enumerate((
-                    (self.case, self.answer), (self.case, self.case["gold"]),
-                    (absent, absent["gold"]), (self.case, absent["gold"]),
-                    (absent, self.answer), (self.case, None)))]
+        rows = [
+            make_row(c, "m", i, answer, fields=self.fields)
+            for i, (c, answer) in enumerate(
+                (
+                    (self.case, self.answer),
+                    (self.case, self.case["gold"]),
+                    (absent, absent["gold"]),
+                    (self.case, absent["gold"]),
+                    (absent, self.answer),
+                    (self.case, None),
+                )
+            )
+        ]
         summary = summarize(rows)[0]
         self.assertEqual(summary["accuracy"], 2 / 6)
         self.assertEqual(summary["equivalent_accuracy"], 3 / 6)
@@ -83,7 +107,18 @@ class RepresentationTests(TestCase):
     @patch("evidence_bench.cli.call_model")
     def test_bad_field_stops_preflight(self, call):
         for field in ("unknown", "warranty"):
-            rc = main(["run", "--dataset", str(DATA), "--output", "unused.json",
-                       "--model", "m", "--datetime-field", field])
+            rc = main(
+                [
+                    "run",
+                    "--dataset",
+                    str(DATA),
+                    "--output",
+                    "unused.json",
+                    "--model",
+                    "m",
+                    "--datetime-field",
+                    field,
+                ]
+            )
             self.assertEqual(rc, 2)
         call.assert_not_called()

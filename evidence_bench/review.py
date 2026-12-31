@@ -1,4 +1,5 @@
 """Structural dataset checks and blind human review worksheets."""
+
 from __future__ import annotations
 
 from .core import prompt
@@ -29,15 +30,19 @@ def worksheet(cases, digest):
             lines = [f"Document {doc['id']}"]
             lines.extend(f"[{i}] {paragraph}" for i, paragraph in enumerate(doc["paragraphs"]))
             blocks.append(_literal("\n".join(lines)))
-        blocks.append("- [ ] Present\n- [ ] Absent\n- [ ] Needs clarification\n\n"
-                      "Value\n\nEvidence\n\nReviewer notes")
+        blocks.append(
+            "- [ ] Present\n- [ ] Absent\n- [ ] Needs clarification\n\n"
+            "Value\n\nEvidence\n\nReviewer notes"
+        )
     return "\n\n".join(blocks) + "\n"
 
 
 def validation_summary(cases, digest, sheet=None):
     if sheet is not None:
         if sheet.exists():
-            raise ValueError("Review sheet already exists. Choose a new path to preserve annotations")
+            raise ValueError(
+                "Review sheet already exists. Choose a new path to preserve annotations"
+            )
         atomic_write(sheet, worksheet(cases, digest))
     pending = sum(not c["approved"] for c in cases)
     return {

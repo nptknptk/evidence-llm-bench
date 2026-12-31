@@ -1,4 +1,5 @@
 """Optional local context validation before any inference requests."""
+
 from pathlib import Path
 
 
@@ -7,6 +8,7 @@ def load_tokenizer(directory):
         raise ValueError("--tokenizer must point to a local directory")
     try:
         from transformers import AutoTokenizer
+
         return AutoTokenizer.from_pretrained(
             str(Path(directory).resolve()), local_files_only=True, trust_remote_code=False
         )
@@ -42,5 +44,8 @@ def check_budget(args, prompts):
                 f"{cid}: {len(ids)} prompt + {args.max_tokens} reserved tokens "
                 f"exceed context window {limit}"
             )
-    return {"context_window": limit, "prompt_tokens": counts,
-            "tokenizer_class": type(tokenizer).__name__}
+    return {
+        "context_window": limit,
+        "prompt_tokens": counts,
+        "tokenizer_class": type(tokenizer).__name__,
+    }

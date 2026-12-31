@@ -21,14 +21,17 @@ class FileTests(TestCase):
         self.src.write_bytes(DATA.read_bytes())
 
     def test_strict_json(self):
-        for text in ['{"a":1,"a":2}', 'NaN', 'Infinity', '-1e500', '"\\ud800"', '[' * 2000]:
+        for text in ['{"a":1,"a":2}', "NaN", "Infinity", "-1e500", '"\\ud800"', "[" * 2000]:
             with self.subTest(text=text[:16]), self.assertRaises(ValueError):
                 parse_json_strict(text)
-        self.assertEqual(parse_json_strict('"\\ud83d\\udc0d"'), '🐍')
+        self.assertEqual(parse_json_strict('"\\ud83d\\udc0d"'), "🐍")
 
     def test_dataset_duplicate_keys_and_invalid_version(self):
-        for replace in ('"schema_version": 1, "schema_version": 1', '"schema_version": true',
-                        '"schema_version": 1.0'):
+        for replace in (
+            '"schema_version": 1, "schema_version": 1',
+            '"schema_version": true',
+            '"schema_version": 1.0',
+        ):
             self.src.write_text(DATA.read_text().replace('"schema_version": 1', replace))
             with self.assertRaises(ValueError):
                 load_dataset(self.src)
@@ -46,7 +49,10 @@ class FileTests(TestCase):
     def test_atomic_write(self):
         out = self.root / "output.json"
         atomic_write(out, "original")
-        with patch("evidence_bench.files.os.replace", side_effect=OSError), self.assertRaises(OSError):
+        with (
+            patch("evidence_bench.files.os.replace", side_effect=OSError),
+            self.assertRaises(OSError),
+        ):
             atomic_write(out, "replacement")
         self.assertEqual(out.read_text(), "original")
         self.assertEqual(set(self.root.iterdir()), {out, self.src})
@@ -60,7 +66,15 @@ class FileTests(TestCase):
         del rows[0]["answer"]
         predictions.write_text("\n".join(map(json.dumps, rows)))
         out = self.root / "out.json"
-        args = ["score", "--dataset", str(DATA), "--predictions", str(predictions), "--output", str(out)]
+        args = [
+            "score",
+            "--dataset",
+            str(DATA),
+            "--predictions",
+            str(predictions),
+            "--output",
+            str(out),
+        ]
         self.assertEqual(main(args), 2)
         self.assertFalse(out.exists())
         rows[0]["answer"] = None
@@ -71,9 +85,16 @@ class FileTests(TestCase):
 
 class TransportOptionsTests(TestCase):
     def test_invalid_urls(self):
-        for base in ("http://@localhost", "http://localhost:90000", "http://localhost:0",
-                     "http://localhost/?", "http://localhost/a b", "http://localhost/#",
-                     "http://localhost:bad", "http://localhost/\nabc"):
+        for base in (
+            "http://@localhost",
+            "http://localhost:90000",
+            "http://localhost:0",
+            "http://localhost/?",
+            "http://localhost/a b",
+            "http://localhost/#",
+            "http://localhost:bad",
+            "http://localhost/\nabc",
+        ):
             with self.subTest(base=base), self.assertRaises(ValueError):
                 check_endpoint(base, True)
 
@@ -82,10 +103,22 @@ class TransportOptionsTests(TestCase):
     def test_credentials_are_scoped(self, call):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "output.json"
-            args = ["run", "--model", "m", "--repeats", "1",
-                    "--dataset", str(DATA), "--output", str(out)]
-            for extra, expected in (([], None), (["--api-key-env", "LOCAL_KEY"], "test-local"),
-                                    (["--base-url", "https://example.invalid", "--allow-remote"], "test-key")):
+            args = [
+                "run",
+                "--model",
+                "m",
+                "--repeats",
+                "1",
+                "--dataset",
+                str(DATA),
+                "--output",
+                str(out),
+            ]
+            for extra, expected in (
+                ([], None),
+                (["--api-key-env", "LOCAL_KEY"], "test-local"),
+                (["--base-url", "https://example.invalid", "--allow-remote"], "test-key"),
+            ):
                 call.reset_mock()
                 self.assertEqual(main(args + extra), 0)
                 self.assertEqual(call.call_count, 12)
@@ -97,6 +130,20 @@ class TransportOptionsTests(TestCase):
     def test_timeout_and_model_preflight(self, call):
         with tempfile.TemporaryDirectory() as tmp:
             for timeout, model in (("nan", "m"), ("inf", "m"), ("0", "m"), ("1", "  ")):
-                self.assertEqual(main(["run", "--model", model, "--dataset", str(DATA),
-                                       "--timeout", timeout, "--output", str(Path(tmp) / "out")]), 2)
+                self.assertEqual(
+                    main(
+                        [
+                            "run",
+                            "--model",
+                            model,
+                            "--dataset",
+                            str(DATA),
+                            "--timeout",
+                            timeout,
+                            "--output",
+                            str(Path(tmp) / "out"),
+                        ]
+                    ),
+                    2,
+                )
         call.assert_not_called()

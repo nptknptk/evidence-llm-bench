@@ -6,8 +6,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from evidence_bench.core import load_dataset, prompt, quote_valid, score, summarize
-from evidence_bench.cli import check_endpoint, main, make_row, parse_json_strict, call_model
+from evidence_bench.cli import call_model, check_endpoint, main, make_row, parse_json_strict
+from evidence_bench.core import load_dataset, prompt, score, summarize
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "examples/synthetic.json"
@@ -21,112 +21,161 @@ class ScoringTests(unittest.TestCase):
     def test_gold_passes_all_cases(self):
         for c in self.cases:
             with self.subTest(case=c["id"]):
-                self.assertIn(score(c,c["gold"])["decision"],("correct","absent"))
+                self.assertIn(score(c, c["gold"])["decision"], ("correct", "absent"))
 
     def test_fabricated_quote_fails(self):
         c = self.cases[0]
         a = copy.deepcopy(c["gold"])
         a["quotes"][0]["text"] = "not in the document"
-        self.assertEqual(score(c,a)["decision"],"wrong")
+        self.assertEqual(score(c, a)["decision"], "wrong")
 
     def test_wrong_paragraph_and_bool_index(self):
         c = self.cases[0]
         a = copy.deepcopy(c["gold"])
-        for idx in (0,-1,True,100):
+        for idx in (0, -1, True, 100):
             a["quotes"][0]["paragraph"] = idx
-            self.assertNotEqual(score(c,a)["decision"],"correct")
+            self.assertNotEqual(score(c, a)["decision"], "correct")
 
     def test_correct_quote_wrong_value(self):
-        c=self.cases[0]
-        a=copy.deepcopy(c["gold"])
-        a["value"]="wrong"
-        self.assertEqual(score(c,a)["decision"],"wrong")
+        c = self.cases[0]
+        a = copy.deepcopy(c["gold"])
+        a["value"] = "wrong"
+        self.assertEqual(score(c, a)["decision"], "wrong")
 
     def test_partial_evidence(self):
-        c=next(c for c in self.cases if c["id"]=="en-two-sources")
-        a=copy.deepcopy(c["gold"])
+        c = next(c for c in self.cases if c["id"] == "en-two-sources")
+        a = copy.deepcopy(c["gold"])
         a["quotes"].pop()
-        r=score(c,a)
-        self.assertEqual(r["decision"],"wrong")
-        self.assertEqual(r["evidence_covered"],1)
+        r = score(c, a)
+        self.assertEqual(r["decision"], "wrong")
+        self.assertEqual(r["evidence_covered"], 1)
 
     def test_missing_and_invalid_answers(self):
-        c=self.cases[0]
-        self.assertEqual(score(c,{"found":False,"value":None,"quotes":[]})["decision"],"missed")
-        self.assertEqual(score(c,{"found":"true","value":"1","quotes":[]})["decision"],"error")
+        c = self.cases[0]
+        self.assertEqual(
+            score(c, {"found": False, "value": None, "quotes": []})["decision"], "missed"
+        )
+        self.assertEqual(
+            score(c, {"found": "true", "value": "1", "quotes": []})["decision"], "error"
+        )
 
     def test_gold_not_sent(self):
-        c=copy.deepcopy(self.cases[0])
-        before=prompt(c)
-        c["gold"]={"private":"DO_NOT_SEND_THIS"}
-        self.assertEqual(before,prompt(c))
-        self.assertNotIn("DO_NOT_SEND_THIS",str(prompt(c)))
+        c = copy.deepcopy(self.cases[0])
+        before = prompt(c)
+        c["gold"] = {"private": "DO_NOT_SEND_THIS"}
+        self.assertEqual(before, prompt(c))
+        self.assertNotIn("DO_NOT_SEND_THIS", str(prompt(c)))
 
     def test_unapproved_rejected(self):
-        c=copy.deepcopy(self.cases[0]); c["approved"]=False
+        c = copy.deepcopy(self.cases[0])
+        c["approved"] = False
         with tempfile.TemporaryDirectory() as tmp:
-            p=Path(tmp)/"bad.json"; p.write_text(json.dumps({"schema_version":1,"cases":[c]}))
-            with self.assertRaises(ValueError): load_dataset(p)
+            p = Path(tmp) / "bad.json"
+            p.write_text(json.dumps({"schema_version": 1, "cases": [c]}))
+            with self.assertRaises(ValueError):
+                load_dataset(p)
 
     def test_metrics_keep_errors(self):
-        c=self.cases[0]
-        rows=[make_row(c,"x",0,c["gold"],1),make_row(c,"x",1,None,10,"http_500")]
-        s=summarize(rows)[0]
-        self.assertEqual(s["accuracy"],0.5)
-        self.assertEqual(s["errors"],1)
-        self.assertEqual(s["p95_ms_parsed"],1)
+        c = self.cases[0]
+        rows = [make_row(c, "x", 0, c["gold"], 1), make_row(c, "x", 1, None, 10, "http_500")]
+        s = summarize(rows)[0]
+        self.assertEqual(s["accuracy"], 0.5)
+        self.assertEqual(s["errors"], 1)
+        self.assertEqual(s["p95_ms_parsed"], 1)
 
     def test_remote_requires_opt_in(self):
-        with self.assertRaises(ValueError): check_endpoint("https://example.invalid/v1",False)
-        self.assertEqual(check_endpoint("http://127.0.0.1:1234/v1",False),"http://127.0.0.1:1234/v1/chat/completions")
+        with self.assertRaises(ValueError):
+            check_endpoint("https://example.invalid/v1", False)
+        self.assertEqual(
+            check_endpoint("http://127.0.0.1:1234/v1", False),
+            "http://127.0.0.1:1234/v1/chat/completions",
+        )
 
     def test_duplicate_keys_rejected(self):
-        with self.assertRaises(ValueError): parse_json_strict('{"a":1,"a":2}')
+        with self.assertRaises(ValueError):
+            parse_json_strict('{"a":1,"a":2}')
 
     def test_offline_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
-            out=Path(tmp)/"report.json"
-            rc=main(["score","--dataset",str(DATA),"--predictions",str(ROOT/"examples/scripted_predictions.jsonl"),"--output",str(out)])
-            self.assertEqual(rc,0)
-            s=json.loads(out.read_text())["summary"][0]
-            self.assertEqual(s["n"],12)
-            self.assertEqual(s["errors"],1)
-            self.assertEqual(s["accuracy"],7/12)
+            out = Path(tmp) / "report.json"
+            rc = main(
+                [
+                    "score",
+                    "--dataset",
+                    str(DATA),
+                    "--predictions",
+                    str(ROOT / "examples/scripted_predictions.jsonl"),
+                    "--output",
+                    str(out),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            s = json.loads(out.read_text())["summary"][0]
+            self.assertEqual(s["n"], 12)
+            self.assertEqual(s["errors"], 1)
+            self.assertEqual(s["accuracy"], 7 / 12)
             self.assertIsNone(s["p50_ms_parsed"])
 
 
 class TransportTests(unittest.TestCase):
     def test_local_api_and_errors(self):
-        case=load_dataset(DATA)[0][0]
-        received=[]
+        case = load_dataset(DATA)[0][0]
+        received = []
+
         class Handler(BaseHTTPRequestHandler):
-            def log_message(self,*a): pass
+            def log_message(self, *a):
+                pass
+
             def do_POST(self):
-                inp=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                inp = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 received.append(inp)
-                if inp["model"]=="error":
-                    self.send_response(500);self.end_headers();return
-                elif inp["model"]=="bad":
-                    response={"choices":[{"message":{"content":"not JSON"}, "finish_reason":"length"}], "usage":{"total_tokens":128}}
+                if inp["model"] == "error":
+                    self.send_response(500)
+                    self.end_headers()
+                    return
+                elif inp["model"] == "bad":
+                    response = {
+                        "choices": [
+                            {"message": {"content": "not JSON"}, "finish_reason": "length"}
+                        ],
+                        "usage": {"total_tokens": 128},
+                    }
                 else:
-                    response={"choices":[{"message":{"content":json.dumps(case["gold"])},"finish_reason":"stop"}],"usage":{"total_tokens":12}}
-                self.send_response(200);self.end_headers();self.wfile.write(json.dumps(response).encode())
-        server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
-        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+                    response = {
+                        "choices": [
+                            {
+                                "message": {"content": json.dumps(case["gold"])},
+                                "finish_reason": "stop",
+                            }
+                        ],
+                        "usage": {"total_tokens": 12},
+                    }
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(response).encode())
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
         try:
-            url=f"http://127.0.0.1:{server.server_port}/v1/chat/completions"
+            url = f"http://127.0.0.1:{server.server_port}/v1/chat/completions"
             try:
-                a,error,ms,usage,finish=call_model(url,"ok",prompt(case),128,3,None)
+                a, error, ms, usage, finish = call_model(url, "ok", prompt(case), 128, 3, None)
             except PermissionError:
                 self.skipTest("local network unavailable")
-            self.assertIsNone(error);self.assertEqual(a,case["gold"]);self.assertEqual(usage,{"total_tokens":12})
-            self.assertEqual(received[0]["model"],"ok")
-            self.assertEqual(call_model(url,"error",prompt(case),128,3,None)[1],"http_500")
-            bad = call_model(url,"bad",prompt(case),128,3,None)
+            self.assertIsNone(error)
+            self.assertEqual(a, case["gold"])
+            self.assertEqual(usage, {"total_tokens": 12})
+            self.assertEqual(received[0]["model"], "ok")
+            self.assertEqual(call_model(url, "error", prompt(case), 128, 3, None)[1], "http_500")
+            bad = call_model(url, "bad", prompt(case), 128, 3, None)
             self.assertEqual(bad[1], "invalid_response")
-            self.assertEqual(bad[3:], ({"total_tokens":128}, "length"))
+            self.assertEqual(bad[3:], ({"total_tokens": 128}, "length"))
         finally:
-            server.shutdown();server.server_close();thread.join()
+            server.shutdown()
+            server.server_close()
+            thread.join()
 
-if __name__=="__main__":
+
+if __name__ == "__main__":
     unittest.main()

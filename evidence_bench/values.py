@@ -1,4 +1,5 @@
 """Small, explicit value equivalences. The original strict score never uses these."""
+
 from __future__ import annotations
 
 import re
@@ -39,6 +40,10 @@ def datetime_fields(cases: list[dict], names: list[str] | None) -> frozenset[str
         raise ValueError(f"Unknown --datetime-field: {sorted(unknown)}")
     for case in cases:
         gold = case["gold"]
-        if case["field"] in fields and gold["found"] and timestamp_key(gold["value"].strip()) is None:
+        if (
+            case["field"] in fields
+            and gold["found"]
+            and timestamp_key(gold["value"].strip()) is None
+        ):
             raise ValueError(f"{case['id']}: gold is not a supported date-time")
     return fields
