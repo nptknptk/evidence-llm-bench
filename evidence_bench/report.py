@@ -1,0 +1,214 @@
+"""Generate an offline HTML view using only identifiers, settings and metrics."""
+from __future__ import annotations
+
+import base64
+import hashlib
+from collections import Counter, defaultdict
+from html import escape
+from importlib.resources import files
+
+_SCRIPT = """const filters = document.querySelectorAll('button[data-filter]');
+const items = document.querySelectorAll('details');
+for (const button of filters) button.addEventListener('click', () => {
+  for (const other of filters) other.setAttribute('aria-pressed', String(other === button));
+  let shown = 0;
+  for (const item of items) {
+    item.hidden = !item.classList.contains(button.dataset.filter);
+    if (!item.hidden) shown++;
+  }
+  document.getElementById('empty').hidden = shown > 0;
+});"""
+
+_REASONS = {
+    "datetime_format": ("Zero seconds", "Нулевые секунды"),
+    "invalid_quote": ("Invalid quote", "Цитата не найдена"),
+    "incomplete_evidence": ("Incomplete evidence", "Неполное подтверждение"),
+    "invalid_answer_schema": ("Invalid schema", "Нарушена схема"),
+    "false_positive": ("Unsupported value", "Лишнее значение"),
+    "missed": ("Missed field", "Пропуск поля"),
+    "value_mismatch": ("Different value", "Другое значение"),
+    "invalid_response": ("Invalid response", "Некорректный ответ"),
+    "connection_or_timeout": ("Connection or timeout", "Сбой связи или тайм-аут"),
+    "correct": ("Correct", "Верно"),
+    "absent": ("Correct absence", "Верно указано отсутствие"),
+}
+_MODES = {
+    "replay": ("Saved model runs", "Сохранённые прогоны"),
+    "live": ("Live inference", "Запросы к моделям"),
+    "recorded_predictions": ("Recorded predictions · No live inference", "Готовые ответы · Без запуска моделей"),
+}
+
+
+def _status(row):
+    if row["decision"] == "error":
+        return "error"
+    if row["decision"] in ("correct", "absent"):
+        return "pass"
+    return "format" if row["equivalent_decision"] == "correct" else "fail"
+
+
+def _table(headers, rows, label):
+    head = "".join(f'<th scope="col">{cell}</th>' for cell in headers)
+    body = []
+    for row in rows:
+        cells = "".join(
+            f'<td data-label="{escape(label)}">{cell}</td>'
+            for label, cell in zip(headers[1:], row[1:])
+        )
+        body.append(f'<tr><th scope="row">{row[0]}</th>{cells}</tr>')
+    return (f'<div class="scroll" tabindex="0" role="region" aria-label="{label}">'
+            f'<table><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>')
+
+
+def _counts(summary):
+    d = summary["decisions"]
+    return {"pass": d["correct"] + d["absent"], "format": summary["format_only"],
+            "fail": d["wrong"] + d["missed"] - summary["format_only"], "error": d["error"]}
+
+
+def render_html(report: dict, language: str = "en") -> str:
+    """Never interpolate endpoint, answers, document text, notes or arbitrary metadata."""
+    if language not in ("en", "ru"):
+        raise ValueError("Unsupported report language")
+    ru = language == "ru"
+    cfg = report["config"]
+    models = report["summary"]
+
+    def t(en, rus):
+        return rus if ru else en
+
+    unavailable = t("n/a", "н/д")
+
+    def number(x, digits=0):
+        s = f"{x:,.{digits}f}".replace(",", " ")
+        return s.replace(".", ",") if ru else s
+
+    def pct(x):
+        if x is None:
+            return unavailable
+        return number(100*x, 0 if (100*x).is_integer() else 1) + "%"
+
+    def seconds(ms):
+        return unavailable if ms is None else number(ms/1000, 2) + t(" s", " с")
+
+    labels = {"pass": t("Strict pass", "Строго верно"), "format": t("Format only", "Только формат"),
+              "fail": t("Other mismatch", "Иное расхождение"), "error": t("Error", "Ошибка")}
+    css = files("evidence_bench").joinpath("report.css").read_text(encoding="utf-8")
+    sha = base64.b64encode(hashlib.sha256(_SCRIPT.encode()).digest()).decode()
+    heading = t("Extraction results", "Результаты извлечения")
+    mode = _MODES[cfg["mode"]][ru]
+    page = [f'''<!doctype html>
+<html lang="{language}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-{sha}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{heading} · Evidence LLM Bench</title><style>{css}</style></head>
+<body><header><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 2h22v5H1zm0 8h14v5H1zm0 8h18v5H1z"/></svg>Evidence LLM Bench</b>
+<time>{escape(report["created_utc"][:16].replace("T", " "))} UTC</time></header>
+<main><section><h1>{heading}</h1>
+<p>{mode} · {t("Cases", "Заданий")} {report["case_count"]} · {t("Repeats", "Повторов")} {cfg["repeats"]} · {t("Attempts", "Попыток")} {len(report["rows"])}</p>''']
+    enabled = bool(cfg.get("datetime_fields"))
+    if enabled:
+        page.append("<p>" + t(
+            "The second score allows omitted zero seconds for selected fields. Both scores require the same evidence.",
+            "Вторая оценка допускает пропуск нулевых секунд в выбранных полях. Требования к цитатам одинаковы.") + "</p>")
+    page.append('<div class="legend">' + "".join(
+        f'<span class="{key}"><i></i>{label}</span>' for key, label in labels.items()
+        if enabled or key != "format") + "</div>")
+    for s in models:
+        counts = _counts(s)
+        n = s["n"]
+        bar = "".join(f'<span class="{k}" style="flex:{v}"></span>' for k, v in counts.items() if v)
+        strict = f'{labels["pass"]}<strong>{counts["pass"]}/{n} · {pct(s["accuracy"])}</strong>'
+        equivalent = ""
+        if enabled:
+            equivalent = (f'<span>{t("With date rule", "С поправкой на формат")}<strong>'
+                          f'{counts["pass"]+counts["format"]}/{n} · {pct(s["equivalent_accuracy"])}</strong></span>')
+        page.append(f'<div class="measure"><b>{escape(s["model"])}</b><div>'
+                    f'<div class="labels"><span>{strict}</span>{equivalent}</div>'
+                    f'<div class="bar" aria-hidden="true">{bar}</div></div></div>')
+    page.append("</section>")
+    model = t("Model", "Модель")
+    metrics = t("Evidence and performance", "Цитаты и производительность")
+    page.append(f'<section><h2>{metrics}</h2>')
+    stats = []
+    for s in models:
+        counts = s["token_usage"]["total_tokens"]
+        tokens = unavailable if not counts["samples"] else number(counts["sum"])
+        if 0 < counts["samples"] < s["n"]:
+            tokens += f' ({counts["samples"]}/{s["n"]})'
+        stats.append([escape(s["model"]), pct(s["quote_validity"]), pct(s["evidence_recall"]),
+                      s["errors"], seconds(s["p50_ms_parsed"]), seconds(s["p95_ms_parsed"]), tokens])
+    page.append(_table([model, t("Valid quotes", "Цитаты найдены"), t("Evidence recall", "Покрытие"),
+                        t("Errors", "Ошибки"), "p50", "p95", t("Total tokens", "Всего токенов")], stats, metrics))
+    if cfg["mode"] == "recorded_predictions":
+        page.append("<p><small>" + t("Offline scoring has no measured latency or token usage.",
+                                    "При оценке готовых ответов время и токены не измеряются.") + "</small></p>")
+    else:
+        page.append("<p><small>" + t("p50 and p95 use elapsed request times for schema-valid answers only.",
+                                    "В расчёт p50 и p95 вошли только запросы, на которые модель ответила по заданной схеме.") + "</small></p>")
+    if any(s["resources"] for s in models):
+        perf = []
+        for s in models:
+            r = s["resources"]
+            rss, cpu = r["rss_peak_bytes"], r["cpu_mean_percent"]
+            perf.append([escape(s["model"]), number(rss/2**30, 2) if rss is not None else unavailable,
+                         f'{r["requests_with_rss"]}/{s["n"]}', number(cpu, 1)+"%" if cpu is not None else unavailable,
+                         f'{r["requests_with_cpu"]}/{s["n"]}'])
+        page.append(_table([model, t("Peak RSS, GiB", "Пик RSS, ГиБ"), t("RSS coverage", "Замеры RSS"),
+                            t("Mean CPU", "Средняя загрузка CPU"), t("CPU coverage", "Замеры CPU")],
+                           perf, t("Resource samples", "Ресурсы сервера")))
+        page.append("<p><small>" + t("RSS sums resident memory across server processes. Shared pages may be counted twice.",
+                                    "RSS суммирует резидентную память процессов сервера. Общие страницы могут учитываться дважды.") + "</small></p>")
+    page.append("</section>")
+    by_case = defaultdict(lambda: defaultdict(list))
+    for row in report["rows"]:
+        by_case[row["case_id"]][row["model"]].append(row)
+    buttons = {"all": t("All", "Все"), "issues": t("Strict failures", "Все расхождения"),
+               "unresolved": t("Other failures", "Кроме формата")}
+    if not enabled:
+        del buttons["unresolved"]
+    page.append(f'<section><div class="heading"><h2>{t("Cases", "По заданиям")}</h2><div class="filters">')
+    for key, name in buttons.items():
+        pressed = "true" if key == "all" else "false"
+        page.append(f'<button data-filter="{key}" aria-pressed="{pressed}">{name}</button>')
+    page.append('</div></div><p><small>' + t(
+        "Expand a case to inspect individual attempts. Repeated attempts use the same documents.",
+        "Раскройте задание, чтобы увидеть каждую попытку. При повторах документы одни и те же.") + '</small></p>')
+    page.append('<p hidden id="empty" role="status">' + t("No matching cases.", "Таких заданий нет.") + '</p><div class="cases">')
+    for cid, batches in by_case.items():
+        badges, details, flags = [], [], {"all"}
+        for s in models:
+            name = escape(s["model"])
+            batch = sorted(batches[s["model"]], key=lambda r: r["repeat"])
+            counts = Counter(_status(r) for r in batch)
+            if counts["pass"] < len(batch):
+                flags.add("issues")
+            if counts["fail"] or counts["error"]:
+                flags.add("unresolved")
+            marker = "".join(f'<b class="{k}">{label} · {counts[k]}</b>'
+                             for k, label in labels.items() if counts[k])
+            badges.append(f'<span class="result"><strong>{name}</strong>{marker}</span>')
+            for row in batch:
+                reasons = row["failure_reasons"] or [row["decision"]]
+                explanation = ", ".join(escape(_REASONS.get(r, (r, r))[ru]) for r in reasons)
+                valid = f'{row["quote_valid"]}/{row["quote_total"]}' if row["quote_total"] else unavailable
+                covered = f'{row["evidence_covered"]}/{row["evidence_total"]}' if row["evidence_total"] else unavailable
+                details.append([name, row["repeat"]+1, valid, covered, seconds(row["elapsed_ms"]),
+                                f'<span class="{_status(row)}">{explanation}</span>'])
+        table = _table([model, t("Attempt", "Попытка"), t("Quotes", "Цитаты"), t("Coverage", "Покрытие"),
+                        t("Time", "Время"), t("Outcome", "Итог")], details, escape(cid))
+        page.append(f'<details class="{" ".join(sorted(flags))}"><summary><span class="id">{escape(cid)}</span>'
+                    f'<span class="results">{"".join(badges)}</span></summary>{table}</details>')
+    page.append('</div></section></main><footer>')
+    page.append(f'<b>Evidence LLM Bench {escape(report["benchmark_version"])}</b> · '
+                f'{t("Prompt", "Запрос")} v{escape(report["prompt_version"])}')
+    if enabled:
+        page.append('<p>' + t("Date-time fields", "Поля даты и времени") + ' · ' +
+                    escape(", ".join(cfg["datetime_fields"])) + '</p>')
+    if "temperature" in cfg:
+        page.append(f'<p>{t("Temperature", "Температура")} {cfg["temperature"]} · '
+                    f'{t("Output limit", "Лимит ответа")} {cfg["max_tokens"]} '
+                    f'{t("tokens", "токенов")} · {t("Timeout", "Тайм-аут")} {seconds(cfg["timeout_seconds"]*1000)}</p>')
+    page.append(f'<p>SHA-256 · <code>{escape(report["dataset_sha256"])}</code></p>')
+    page.append(f'</footer><script>{_SCRIPT}</script></body></html>')
+    return "\n".join(page)

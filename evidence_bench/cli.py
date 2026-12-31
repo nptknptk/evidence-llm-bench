@@ -21,6 +21,7 @@ from .values import datetime_fields
 from . import __version__
 from .core import load_dataset, prompt, summarize, PROMPT_VERSION
 from .records import compare, make_row, offline
+from .report import render_html
 
 
 def utc_now():
@@ -132,6 +133,8 @@ def main(argv=None):
         sub = subs.add_parser(name, help=description)
         sub.add_argument("--dataset",type=Path,required=True)
         sub.add_argument("--output",type=Path,required=True)
+        sub.add_argument("--html", type=Path, help="Also write a standalone HTML report")
+        sub.add_argument("--html-lang", choices=("en", "ru"), default="en", help="HTML report language")
         sub.add_argument("--datetime-field", action="append", default=[], metavar="NAME",
                          help="Also score omitted zero seconds for this exact field (repeatable)")
         sub.add_argument("--include-answers",action="store_true",help="Include model answers; can contain private text")
@@ -163,6 +166,8 @@ def main(argv=None):
             inputs.extend(args.report)
             inputs.extend(args.resources)
         check_output(args.output, inputs)
+        if args.html:
+            check_output(args.html, [*inputs, args.output])
         cases,digest = load_dataset(args.dataset)
         if args.command == "run":
             rows, config = run(args, cases)
@@ -175,6 +180,8 @@ def main(argv=None):
                   "dataset_sha256":digest,"created_utc":utc_now(),
                   "python":platform.python_version(),"host_platform":platform.system(),
                   "case_count":len(cases),"config":config,"summary":summarize(rows),"rows":rows}
+        if args.html:
+            atomic_write(args.html, render_html(report, args.html_lang))
         atomic_write(args.output, json.dumps(report,indent=2,ensure_ascii=False,allow_nan=False)+"\n")
         print(json.dumps(report["summary"],indent=2,ensure_ascii=False,allow_nan=False))
         return 0

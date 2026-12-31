@@ -199,11 +199,21 @@ hardware and backend settings separately before interpreting timings.
 The output has `config.mode = "replay"` and source report hashes. It omits
 source URLs, notes and answers by default. Names and case IDs remain visible.
 
+## Offline HTML report
+
+Add `--html reports/results.html` to `run`, `score` or `compare` for a
+self-contained view. Choose `--html-lang ru` for Russian (default English).
+The view includes model and case IDs, results per attempt, latency, token
+counts and any joined resource measurements. Filter strict failures or
+expand a case to see why it failed. Source documents, parsed answers,
+server URLs and notes are excluded, even when the JSON contains answers.
+Review identifiers before sharing. All CSS and filtering code are embedded.
+
 ## Limits and roadmap
 
 - Single-field extraction, one exact canonical value, independently reviewed evidence; no semantic LLM judge.
 - No live inference results are bundled. Unit tests use a local mock server.
-- Next: richer telemetry and automatic joins, secure n8n integration, more diverse reviewed fixtures, per-model hardware/setup reproducibility and reporting.
+- Next: more independently reviewed cases, per-model setup records and optional self-hosted orchestration.
 - Contributions welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
