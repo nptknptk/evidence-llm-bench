@@ -20,7 +20,7 @@ from . import __version__
 from .budget import prepare_prompts
 from .checkpoint import progress
 from .core import PROMPT_VERSION, PROMPT_VERSIONS, load_dataset, prompt_digest, summarize
-from .files import atomic_write, check_output, parse_json_strict
+from .files import atomic_write, check_output, parse_json_strict, prepare_outputs
 from .records import compare, make_row, offline
 from .report import render_html
 from .review import validation_summary
@@ -301,17 +301,24 @@ def main(argv=None):
             )
             return 0
         inputs = [args.dataset]
+        outputs = [args.output]
+        if args.html:
+            outputs.append(args.html)
         if args.command == "run" and args.checkpoint:
-            check_output(args.checkpoint, inputs)
-            inputs.append(args.checkpoint)
+            outputs.append(args.checkpoint)
+            # SQLite owns these names, even between transactions when they
+            # may be absent. Never let a dataset or report double as a journal.
+            for suffix in ("-journal", "-wal", "-shm"):
+                sidecar = args.checkpoint.with_name(args.checkpoint.name + suffix)
+                if not args.resume and sidecar.exists():
+                    raise ValueError("Existing SQLite sidecar. Choose a new checkpoint path")
+                outputs.append(sidecar)
         if args.command == "score":
             inputs.append(args.predictions)
         elif args.command == "compare":
             inputs.extend(args.report)
             inputs.extend(args.resources)
-        check_output(args.output, inputs)
-        if args.html:
-            check_output(args.html, [*inputs, args.output])
+        prepare_outputs(outputs, inputs)
         cases, digest = load_dataset(args.dataset)
         if args.command == "run":
             rows, config = run(args, cases, digest)

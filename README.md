@@ -65,9 +65,11 @@ unless a different variable is named. Check the destination and use HTTPS
 before sending authorized documents. Keep keys out of commands and datasets.
 
 Parsed answers are omitted by default. Enable `--include-answers` to
-support later replay only if it is safe to retain source text. The CLI
-rejects input/output aliases. Successful scoring atomically replaces an
-existing regular output file.
+support later replay only if it is safe to retain source text. Give JSON,
+HTML and the checkpoint separate file paths. The CLI checks for collisions
+before inference, including case and Unicode aliases on the destination
+volume and SQLite's temporary files. Successful scoring atomically replaces
+each existing regular output file.
 
 ### Choose the prompt version
 

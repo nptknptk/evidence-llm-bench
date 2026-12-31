@@ -21,6 +21,8 @@
 - Optionally check the prompt and reserved output against a local chat
   tokenizer before starting inference.
 - Resume live runs from per-attempt SQLite checkpoints.
+- Reject conflicting JSON, HTML and checkpoint paths before inference,
+  including new names that refer to the same file on the destination volume.
 - Aggregate token usage with sample counts. Join optional process monitoring
   CSVs to request intervals. See the dedicated local Ollama example.
 - Export offline HTML in English or Russian without embedding answers.

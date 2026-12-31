@@ -108,6 +108,23 @@ class CheckpointTests(TestCase):
             self.assertEqual(self.invoke("--resume", "--include-answers"), 2)
             call.assert_not_called()
 
+    @patch("evidence_bench.cli.call_model")
+    def test_database_and_sqlite_sidecars_are_reserved(self, call):
+        for suffix in ("", "-journal", "-wal", "-shm"):
+            path = self.db.with_name(self.db.name + suffix)
+            for flag in ("--output", "--html"):
+                with self.subTest(path=path, flag=flag):
+                    self.assertEqual(self.invoke(flag, str(path)), 2)
+                    self.assertFalse(path.exists())
+                    self.assertFalse(self.db.exists())
+            if suffix:
+                path.write_bytes(b"existing data")
+                self.assertEqual(self.invoke(), 2)
+                self.assertEqual(path.read_bytes(), b"existing data")
+                path.unlink()
+        call.assert_not_called()
+        self.assertEqual(set(self.root.iterdir()), {self.dataset})
+
     def test_saved_answers_are_replayable(self):
         self.interrupt("--include-answers")
         with patch("evidence_bench.cli.call_model", return_value=self.reply):

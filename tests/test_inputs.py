@@ -1,13 +1,15 @@
+import io
 import json
 import os
 import tempfile
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
 from evidence_bench.cli import check_endpoint, main
 from evidence_bench.core import load_dataset
-from evidence_bench.files import atomic_write, check_output, parse_json_strict
+from evidence_bench.files import atomic_write, check_output, parse_json_strict, prepare_outputs
 
 DATA = Path(__file__).resolve().parents[1] / "examples/synthetic.json"
 
@@ -45,6 +47,80 @@ class FileTests(TestCase):
             with self.assertRaises(ValueError):
                 check_output(out, [self.src])
         self.assertEqual(self.src.read_bytes(), DATA.read_bytes())
+
+    def test_new_output_aliases_follow_the_destination_filesystem(self):
+        for left, right in (("summary", "SUMMARY"), ("résultats", "re\u0301sultats")):
+            with self.subTest(left=left):
+                # Detect volume semantics independently. Both names below
+                # the new subdirectory are absent when preflight runs.
+                (self.root / left).touch()
+                aliases = (self.root / right).exists()
+                folder = self.root / ("new-" + left)
+                paths = [folder / left, folder / right]
+                if aliases:
+                    with self.assertRaisesRegex(ValueError, "distinct"):
+                        prepare_outputs(paths, [self.src])
+                    self.assertFalse(folder.exists())
+                else:
+                    prepare_outputs(paths, [self.src])
+                    self.assertEqual(list(folder.iterdir()), [])
+                self.assertFalse(any(path.exists() for path in paths))
+
+    @patch("evidence_bench.cli.call_model")
+    def test_file_directory_conflicts_fail_before_inference(self, call):
+        parent = self.root / "new"
+        child = parent / "nested" / "report"
+        for left, right in ((parent, child), (child, parent), (parent, parent)):
+            with self.subTest(left=left, right=right), redirect_stderr(io.StringIO()):
+                self.assertEqual(
+                    main(
+                        [
+                            "run",
+                            "--model",
+                            "m",
+                            "--dataset",
+                            str(self.src),
+                            "--output",
+                            str(left),
+                            "--html",
+                            str(right),
+                        ]
+                    ),
+                    2,
+                )
+                self.assertEqual(set(self.root.iterdir()), {self.src})
+        call.assert_not_called()
+
+    def test_output_under_symlinked_directory_is_checked_together(self):
+        link = self.root / "link"
+        link.symlink_to(self.root, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            prepare_outputs([link / "future" / "name", self.root / "future"], [self.src])
+        self.assertFalse((link / "future").exists())
+
+    def test_valid_sibling_reports_share_a_new_directory(self):
+        reports = self.root / "new" / "reports"
+        json_file, html_file = reports / "test.json", reports / "test.html"
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                main(
+                    [
+                        "score",
+                        "--dataset",
+                        str(self.src),
+                        "--predictions",
+                        str(DATA.with_name("scripted_predictions.jsonl")),
+                        "--output",
+                        str(json_file),
+                        "--html",
+                        str(html_file),
+                    ]
+                ),
+                0,
+            )
+        self.assertEqual(json.loads(json_file.read_text())["summary"][0]["n"], 12)
+        self.assertIn("<!doctype html>", html_file.read_text())
+        self.assertEqual(set(reports.iterdir()), {json_file, html_file})
 
     def test_atomic_write(self):
         out = self.root / "output.json"
