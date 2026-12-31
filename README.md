@@ -40,7 +40,29 @@ An optional API key is read from the environment variable named by `--api-key-en
 
 Optional install: `python -m pip install .`, then use `evidence-bench` instead of `python -m evidence_bench`.
 
+### Check the context window before inference
+
+Install the optional dependencies with `python -m pip install '.[tokens]'`.
+For a single model, add these options to the live run command (example window):
+
+```sh
+--tokenizer /path/to/local/tokenizer --context-window 4096 --max-tokens 1024
+```
+
+Use a trusted local Hugging Face tokenizer matching the server's model and chat
+template. No model weights are required. The runner counts the rendered messages
+including the generation prompt and reserves the full output allowance. If any
+case exceeds the window or the template fails, no requests are sent. An exact
+fit passes. The character cap still applies. See `config.token_budget.prompt_tokens`
+for per-case counts. Server-side template overrides or extra system messages can
+change actual usage. Compare against `rows[].usage` when available.
+
 ## Dataset format
+
+The six English and Russian cases in `examples/industrial.draft.json` await
+independent review. They are excluded from the runnable examples. Check each
+value, unit, quote and absent field before approving a case.
+
 
 See [examples/synthetic.json](examples/synthetic.json). Twelve fictional examples in English and Russian cover deadlines, revised terms, absence, distractors, multiple documents and embedded prompt injection. All are synthetic; no production data is included. This tiny set is a smoke test, not statistically representative.
 
@@ -81,7 +103,7 @@ An absent field has `{"found": false, "value": null, "quotes": []}`. Approve eac
 | Quote validity | Share of claimed quotes that are substrings of the specified paragraph after NFC and whitespace normalization |
 | Evidence recall | Gold evidence spans covered by valid returned quotes / all expected spans, including missed/error cases |
 | p50 / p95 latency | Nearest-rank elapsed time for parsed responses only; errors and sample counts reported |
-| Usage | API-provided token counts, if present, stored per attempt |
+| Usage | Server counts per attempt, including malformed answers. Summary token_usage gives sums and sample counts by field. Missing counts have null sums |
 
 A present answer is strictly correct only if its normalized value matches gold, every cited quote exists at the specified location, and all gold evidence is covered. This is intentionally deterministic. An existing quote might still be irrelevant, and exact matching does not understand synonyms or equivalent date representations; use expert review for semantic tasks. Undefined metrics are JSON null. No fabricated zeroes for missing timings.
 
@@ -113,7 +135,7 @@ Use JSONL records with `model`, `case_id`, optional zero-based `repeat`, and `an
 
 - Single-field extraction, one exact canonical value, independently reviewed evidence; no semantic LLM judge.
 - No live inference results are bundled. Unit tests use a local mock server.
-- Next: token-budget validation, richer telemetry and automatic joins, secure n8n integration, more diverse reviewed fixtures, per-model hardware/setup reproducibility and reporting.
+- Next: richer telemetry and automatic joins, secure n8n integration, more diverse reviewed fixtures, per-model hardware/setup reproducibility and reporting.
 - Contributions welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License

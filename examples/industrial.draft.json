@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "description": "Synthetic industrial cases awaiting independent human review.",
+  "cases": [
+    {
+      "id": "ru-pressure",
+      "field": "test_pressure_mpa",
+      "instruction": "Укажите испытательное давление в МПа числом с десятичной точкой без единиц.",
+      "approved": false,
+      "documents": [
+        {
+          "id": "spec",
+          "paragraphs": [
+            "Рабочее давление узла составляет 1,6 МПа.",
+            "Испытательное давление узла — 2,4 МПа."
+          ]
+        }
+      ],
+      "gold": {
+        "found": true,
+        "value": "2.4",
+        "quotes": [
+          {
+            "document_id": "spec",
+            "paragraph": 1,
+            "text": "Испытательное давление узла — 2,4 МПа."
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-net",
+      "field": "net_kg",
+      "instruction": "Верните массу нетто одной упаковки в килограммах без единиц.",
+      "approved": false,
+      "documents": [
+        {
+          "id": "spec",
+          "paragraphs": [
+            "Масса брутто одной упаковки составляет 22 кг.",
+            "Масса нетто одной упаковки составляет 20 кг."
+          ]
+        }
+      ],
+      "gold": {
+        "found": true,
+        "value": "20",
+        "quotes": [
+          {
+            "document_id": "spec",
+            "paragraph": 1,
+            "text": "Масса нетто одной упаковки составляет 20 кг."
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-transit-absent",
+      "field": "transit_days",
+      "instruction": "Укажите продолжительность перевозки в сутках. Срок подготовки не учитывать.",
+      "approved": false,
+      "documents": [
+        {
+          "id": "spec",
+          "paragraphs": [
+            "Подготовка груза занимает 3 суток.",
+            "Перевозчика выбирает получатель."
+          ]
+        }
+      ],
+      "gold": {
+        "found": false,
+        "value": null,
+        "quotes": []
+      }
+    },
+    {
+      "id": "en-current-limit",
+      "field": "current_ma",
+      "instruction": "Return the maximum continuous current in mA as an integer.",
+      "approved": false,
+      "documents": [
+        {
+          "id": "spec",
+          "paragraphs": [
+            "Peak current is 800 mA for up to 2 seconds.",
+            "Maximum continuous current is 350 mA."
+          ]
+        }
+      ],
+      "gold": {
+        "found": true,
+        "value": "350",
+        "quotes": [
+          {
+            "document_id": "spec",
+            "paragraph": 1,
+            "text": "Maximum continuous current is 350 mA."
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-calibration",
+      "field": "calibration_months",
+      "instruction": "Return the calibration interval for the reference sensor in whole months.",
+      "approved": false,
+      "documents": [
+        {
+          "id": "spec",
+          "paragraphs": [
+            "Calibrate the field sensor every 6 months.",
+            "Calibrate the reference sensor every 12 months."
+          ]
+        }
+      ],
+      "gold": {
+        "found": true,
+        "value": "12",
+        "quotes": [
+          {
+            "document_id": "spec",
+            "paragraph": 1,
+            "text": "Calibrate the reference sensor every 12 months."
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-storage-absent",
+      "field": "storage_min_c",
+      "instruction": "Return the lowest stated storage temperature in degrees Celsius as an integer.",
+      "approved": false,
+      "documents": [
+        {
+          "id": "spec",
+          "paragraphs": [
+            "Operating range is −20 °C to 40 °C.",
+            "Store in a dry location."
+          ]
+        }
+      ],
+      "gold": {
+        "found": false,
+        "value": null,
+        "quotes": []
+      }
+    }
+  ]
+}

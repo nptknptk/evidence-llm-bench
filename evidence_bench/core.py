@@ -151,6 +151,15 @@ def ratio(num, denom):
     return num / denom if denom else None
 
 
+def token_usage(rows):
+    totals = {}
+    for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+        values = [r["usage"].get(key) for r in rows if isinstance(r.get("usage"), dict)]
+        counts = [n for n in values if type(n) is int and n >= 0]
+        totals[key] = {"sum": sum(counts) if counts else None, "samples": len(counts)}
+    return totals
+
+
 def summarize(rows: list[dict]) -> list[dict]:
     groups = {}
     for r in rows:
@@ -173,5 +182,6 @@ def summarize(rows: list[dict]) -> list[dict]:
             "evidence_recall": ratio(sum(r["evidence_covered"] for r in rs), sum(r["evidence_total"] for r in rs)),
             "p50_ms_parsed": percentile(elapsed,.5), "p95_ms_parsed": percentile(elapsed,.95),
             "latency_samples": len(elapsed),
+            "token_usage": token_usage(rs),
         })
     return result

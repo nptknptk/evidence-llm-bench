@@ -16,3 +16,6 @@ evidence-bench = "evidence_bench.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["evidence_bench*"]
+
+[project.optional-dependencies]
+tokens = ["transformers>=5,<6", "jinja2>=3.1"]

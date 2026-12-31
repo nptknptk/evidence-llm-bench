@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from .budget import check_budget
 from . import __version__
 from .core import load_dataset, prompt, score, summarize, PROMPT_VERSION
 
@@ -46,6 +47,7 @@ def call_model(endpoint, model, messages, max_tokens, timeout, api_key):
     if api_key:
         headers["Authorization"] = "Bearer " + api_key
     req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
+    usage = finish = None
     start = time.monotonic()
     try:
         # Never forward credentials or documents to an HTTP redirect destination.
@@ -55,18 +57,21 @@ def call_model(endpoint, model, messages, max_tokens, timeout, api_key):
             raise ValueError("response too large")
         data = parse_json_strict(raw.decode("utf-8"))
         choice = data["choices"][0]
+        usage = data.get("usage")
+        if isinstance(choice, dict):
+            finish = choice.get("finish_reason")
         content = choice["message"]["content"]
         if not isinstance(content, str):
             raise ValueError("invalid content")
         answer = parse_json_strict(content)
-        return answer, None, (time.monotonic()-start)*1000, data.get("usage"), choice.get("finish_reason")
+        return answer, None, (time.monotonic()-start)*1000, usage, finish
     except urllib.error.HTTPError as e:
         error = f"http_{e.code}"
     except (TimeoutError, urllib.error.URLError):
         error = "connection_or_timeout"
     except (ValueError, KeyError, TypeError, IndexError, UnicodeError):
         error = "invalid_response"
-    return None, error, (time.monotonic()-start)*1000, None, None
+    return None, error, (time.monotonic()-start)*1000, usage, finish
 
 
 def check_endpoint(base, allow_remote):
@@ -98,6 +103,7 @@ def run(args, cases):
     for cid, msgs in prompts.items():
         if sum(len(m["content"]) for m in msgs) > args.max_chars:
             raise ValueError(f"{cid}: oversize prompt; refusing to truncate or run a partial comparison")
+    budget = check_budget(args, prompts)
     api_key = os.environ.get(args.api_key_env)
     rows = []
     for repeat in range(args.repeats):
@@ -114,7 +120,7 @@ def run(args, cases):
                 rows.append(row)
                 print(f"{model} | {c['id']} | {row['decision']}",file=sys.stderr)
     return rows, {"mode":"live", "models":args.model,"endpoint":endpoint,"repeats":args.repeats,
-                  "temperature":0,"max_tokens":args.max_tokens,"max_chars":args.max_chars,
+                  "token_budget":budget,"temperature":0,"max_tokens":args.max_tokens,"max_chars":args.max_chars,
                   "timeout_seconds":args.timeout, "model_notes":args.model_notes}
 
 
@@ -164,6 +170,8 @@ def main(argv=None):
             sub.add_argument("--model",action="append",required=True,help="Exact server model ID; repeat for comparisons")
             sub.add_argument("--repeats",type=int,default=3)
             sub.add_argument("--max-tokens",type=int,default=1024)
+            sub.add_argument("--tokenizer", type=Path, help="Local Hugging Face tokenizer directory")
+            sub.add_argument("--context-window", type=int, help="Total input and output tokens")
             sub.add_argument("--max-chars",type=int,default=24000)
             sub.add_argument("--timeout",type=float,default=180)
             sub.add_argument("--api-key-env",default="OPENAI_API_KEY")

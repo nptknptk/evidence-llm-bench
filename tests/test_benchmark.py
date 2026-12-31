@@ -107,7 +107,7 @@ class TransportTests(unittest.TestCase):
                 if inp["model"]=="error":
                     self.send_response(500);self.end_headers();return
                 elif inp["model"]=="bad":
-                    response={"choices":[{"message":{"content":"not JSON"}}]}
+                    response={"choices":[{"message":{"content":"not JSON"}, "finish_reason":"length"}], "usage":{"total_tokens":128}}
                 else:
                     response={"choices":[{"message":{"content":json.dumps(case["gold"])},"finish_reason":"stop"}],"usage":{"total_tokens":12}}
                 self.send_response(200);self.end_headers();self.wfile.write(json.dumps(response).encode())
@@ -122,7 +122,9 @@ class TransportTests(unittest.TestCase):
             self.assertIsNone(error);self.assertEqual(a,case["gold"]);self.assertEqual(usage,{"total_tokens":12})
             self.assertEqual(received[0]["model"],"ok")
             self.assertEqual(call_model(url,"error",prompt(case),128,3,None)[1],"http_500")
-            self.assertEqual(call_model(url,"bad",prompt(case),128,3,None)[1],"invalid_response")
+            bad = call_model(url,"bad",prompt(case),128,3,None)
+            self.assertEqual(bad[1], "invalid_response")
+            self.assertEqual(bad[3:], ({"total_tokens":128}, "length"))
         finally:
             server.shutdown();server.server_close();thread.join()
 
