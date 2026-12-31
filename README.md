@@ -64,10 +64,26 @@ change actual usage. Compare against `rows[].usage` when available.
 
 ## Dataset format
 
-The six English and Russian cases in `examples/industrial.draft.json` await
-independent review. They are excluded from the runnable examples. Check each
-value, unit, quote and absent field before approving a case.
+Check the structure, annotations and quote locations before inference:
 
+```bash
+python -m evidence_bench validate --dataset examples/synthetic.json
+python -m evidence_bench validate --allow-drafts \
+  --dataset examples/industrial.draft.json \
+  --review-sheet reports/industrial-review.md
+```
+
+The industrial draft has 12 English and Russian cases across 18 synthetic
+documents. It includes revisions, limits split across documents and absent
+values. Only `validate` accepts `--allow-drafts`. It checks every annotation
+and returns `ready_to_run: false` while any case is unapproved. A clean
+structural check does not establish factual correctness.
+
+The optional worksheet includes source text, instructions and paragraph
+numbers in dataset order. It omits gold answers and case IDs that might
+reveal the intended result. Use a new path for each worksheet. Keep the
+worksheet private and compare the completed independent extraction against
+the draft with the same SHA-256 before approving cases.
 
 See [examples/synthetic.json](examples/synthetic.json). Twelve fictional examples in English and Russian cover deadlines, revised terms, absence, distractors, multiple documents and embedded prompt injection. All are synthetic; no production data is included. This tiny set is a smoke test, not statistically representative.
 

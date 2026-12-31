@@ -22,6 +22,7 @@ from . import __version__
 from .core import load_dataset, prompt, summarize, PROMPT_VERSION
 from .records import compare, make_row, offline
 from .report import render_html
+from .review import validation_summary
 
 
 def utc_now():
@@ -125,6 +126,10 @@ def run(args, cases):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="command",required=True)
+    validate = subs.add_parser("validate", help="Check annotations offline, optionally prepare blind review")
+    validate.add_argument("--dataset", type=Path, required=True)
+    validate.add_argument("--allow-drafts", action="store_true", help="Check explicitly unapproved cases too")
+    validate.add_argument("--review-sheet", type=Path, help="New Markdown file with source documents, without gold")
     for name, description in (
         ("run", "Query a chat-completions server"),
         ("score", "Score recorded JSONL predictions"),
@@ -159,6 +164,12 @@ def main(argv=None):
             sub.add_argument("--predictions",type=Path,required=True)
     args = parser.parse_args(argv)
     try:
+        if args.command == "validate":
+            cases, digest = load_dataset(args.dataset, allow_drafts=args.allow_drafts)
+            if args.review_sheet:
+                check_output(args.review_sheet, [args.dataset])
+            print(json.dumps(validation_summary(cases, digest, args.review_sheet), indent=2))
+            return 0
         inputs = [args.dataset]
         if args.command == "score":
             inputs.append(args.predictions)

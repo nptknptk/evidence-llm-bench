@@ -35,7 +35,7 @@ def documents(case: dict) -> dict[str, list[str]]:
     return {d["id"]: d["paragraphs"] for d in case["documents"]}
 
 
-def load_dataset(path: Path) -> tuple[list[dict], str]:
+def load_dataset(path: Path, *, allow_drafts: bool = False) -> tuple[list[dict], str]:
     raw = path.read_bytes()
     data = parse_json_strict(raw.decode("utf-8"))
     if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] != SCHEMA_VERSION:
@@ -51,7 +51,9 @@ def load_dataset(path: Path) -> tuple[list[dict], str]:
         if not isinstance(cid, str) or not cid.strip() or cid in ids:
             raise ValueError("Each case needs a unique non-empty string id")
         ids.add(cid)
-        if c.get("approved") is not True:
+        if type(c.get("approved")) is not bool:
+            raise ValueError(f"{cid}: approved must be a boolean")
+        if not allow_drafts and not c["approved"]:
             raise ValueError(f"{cid}: not explicitly approved")
         if not isinstance(c.get("field"), str) or not c["field"].strip():
             raise ValueError(f"{cid}: field required")
