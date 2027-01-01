@@ -105,6 +105,25 @@ Use the core `run` command with `--checkpoint` and `--resume` when you need
 manual control of a resumable experiment. The helper requires a fresh
 directory to avoid mixing hardware and sample logs across sessions.
 
+## Compare two suites
+
+Repeat the example above with `--prompt-version 3` and a new output
+directory, `reports/pair-v3`. Keep the model IDs and limits fixed. Use
+the private run files from both directories for an offline comparison.
+
+```bash
+python -m evidence_bench diff --dataset examples/synthetic.json \
+  --baseline reports/pair-v1/run-1.json --baseline reports/pair-v1/run-2.json \
+  --candidate reports/pair-v3/run-1.json --candidate reports/pair-v3/run-2.json \
+  --output reports/changes.json --html reports/changes.html
+```
+
+For a custom dataset, pass the same approved file to both suites and
+to `diff`. The command pairs attempts by model ID, case ID and repeat.
+Inspect `config.reported_revision_match` and the private setup files if
+the model behind a tag might have changed. Check regressions even when
+total accuracy is unchanged. See [the field guide](../README.md#find-regressions-between-runs).
+
 The comparison is descriptive. Three repeats of the same dozen example
 cases are still twelve distinct tasks. Neither high quote validity nor
 perfect scores on this small set establish performance on production documents.

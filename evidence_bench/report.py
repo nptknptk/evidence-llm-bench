@@ -98,6 +98,28 @@ def _counts(summary):
     }
 
 
+def _case_controls(page, buttons, t, hint):
+    page.append(
+        f'<section><div class="heading"><h2>{t("Cases", "По заданиям")}</h2><div class="filters">'
+    )
+    for key, name in buttons.items():
+        pressed = "true" if key == "all" else "false"
+        page.append(f'<button data-filter="{key}" aria-pressed="{pressed}">{name}</button>')
+    page.append("</div></div><p><small>" + hint + "</small></p>")
+    page.append(
+        '<p hidden id="empty" role="status">'
+        + t("No matching cases.", "Таких заданий нет.")
+        + '</p><div class="cases">'
+    )
+
+
+def _case_markup(cid, badges, flags, table):
+    return (
+        f'<details class="{" ".join(sorted(flags))}"><summary><span class="id">{escape(cid)}</span>'
+        f'<span class="results">{"".join(badges)}</span></summary>{table}</details>'
+    )
+
+
 def render_html(report: dict, language: str = "en") -> str:
     """Never interpolate endpoint, answers, document text, notes or arbitrary metadata."""
     if language not in ("en", "ru"):
@@ -132,7 +154,15 @@ def render_html(report: dict, language: str = "en") -> str:
     css = files("evidence_bench").joinpath("report.css").read_text(encoding="utf-8")
     sha = base64.b64encode(hashlib.sha256(_SCRIPT.encode()).digest()).decode()
     heading = t("Extraction results", "Результаты извлечения")
-    mode = _MODES[cfg["mode"]][ru]
+    pairs = cfg["mode"] == "diff"
+    if pairs:
+        heading = t("Run comparison", "Сравнение прогонов")
+        heading += f" · v{escape(cfg['baseline']['prompt_version'])} → v{escape(cfg['candidate']['prompt_version'])}"
+        mode = t("Strict scoring", "Строгая оценка")
+        units = t("Pairs", "Пар")
+    else:
+        mode = _MODES[cfg["mode"]][ru]
+        units = t("Attempts", "Попыток")
     page = [
         f'''<!doctype html>
 <html lang="{language}"><head><meta charset="utf-8">
@@ -142,8 +172,11 @@ def render_html(report: dict, language: str = "en") -> str:
 <body><header><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 2h22v5H1zm0 8h14v5H1zm0 8h18v5H1z"/></svg>Evidence LLM Bench</b>
 <time>{escape(report["created_utc"][:16].replace("T", " "))} UTC</time></header>
 <main><section><h1>{heading}</h1>
-<p>{mode} · {t("Cases", "Заданий")} {report["case_count"]} · {t("Repeats", "Повторов")} {cfg["repeats"]} · {t("Attempts", "Попыток")} {len(report["rows"])}</p>'''
+<p>{mode} · {t("Cases", "Заданий")} {report["case_count"]} · {t("Repeats", "Повторов")} {cfg["repeats"]} · {units} {len(report["rows"])}</p>'''
     ]
+    if pairs:
+        _diff_body(page, report, t, pct, seconds)
+        return _finish(page, report, t, seconds)
     dates = bool(cfg.get("datetime_fields"))
     ranges = bool(cfg.get("integer_range_fields"))
     enabled = dates or ranges
@@ -339,15 +372,11 @@ def render_html(report: dict, language: str = "en") -> str:
         buttons["unmatched"] = t(
             "Quotes without a reference span", "Цитаты без эталонного фрагмента"
         )
-    page.append(
-        f'<section><div class="heading"><h2>{t("Cases", "По заданиям")}</h2><div class="filters">'
-    )
-    for key, name in buttons.items():
-        pressed = "true" if key == "all" else "false"
-        page.append(f'<button data-filter="{key}" aria-pressed="{pressed}">{name}</button>')
-    page.append(
-        "</div></div><p><small>"
-        + t(
+    _case_controls(
+        page,
+        buttons,
+        t,
+        t(
             "Expand a case to inspect each attempt on the same documents. Quotes found counts "
             "all citations at their stated locations. Supporting counts distinct citations with "
             "a reference span. Extra context can reduce precision even on a strict pass.",
@@ -355,13 +384,7 @@ def render_html(report: dict, language: str = "en") -> str:
             "учитываются все цитаты по указанным адресам, в графе «Подтверждают» — разные цитаты "
             "с эталонным фрагментом. Дополнительный контекст может снижать точность цитирования "
             "даже при верном ответе.",
-        )
-        + "</small></p>"
-    )
-    page.append(
-        '<p hidden id="empty" role="status">'
-        + t("No matching cases.", "Таких заданий нет.")
-        + '</p><div class="cases">'
+        ),
     )
     for cid, batches in by_case.items():
         badges, details, flags = [], [], {"all"}
@@ -430,15 +453,224 @@ def render_html(report: dict, language: str = "en") -> str:
             details,
             escape(cid),
         )
-        page.append(
-            f'<details class="{" ".join(sorted(flags))}"><summary><span class="id">{escape(cid)}</span>'
-            f'<span class="results">{"".join(badges)}</span></summary>{table}</details>'
+        page.append(_case_markup(cid, badges, flags, table))
+    return _finish(page, report, t, seconds)
+
+
+def _diff_body(page, report, t, pct, seconds):
+    cfg = report["config"]
+    model = t("Model", "Модель")
+    start = t("Baseline", "Было")
+    end = t("Candidate", "Стало")
+    page.append(
+        "<p>"
+        + t(
+            "Each pair uses the same model ID, case and repeat. Errors count as failures. "
+            "Repeated attempts use the same documents.",
+            "В каждой паре совпадают имя модели, задание и номер повтора. Ошибки ответа входят в число "
+            "неудач. Повторные попытки используют те же документы.",
         )
+        + "</p>"
+    )
+    if any(cfg[side]["models_without_prompt_hash"] for side in ("baseline", "candidate")):
+        page.append(
+            '<p class="format">'
+            + t(
+                "A legacy v1 source has no recorded prompt hash. Its messages could only be reconstructed.",
+                "В одном из старых отчётов v1 нет хеша запроса. Инструкцию удалось только восстановить.",
+            )
+            + "</p>"
+        )
+    revisions = cfg["reported_revision_match"]
+    for state, style, note in [
+        (False, "fail", t("Different model revisions", "Версии модели различаются")),
+        (None, "muted", t("Unverified model revisions", "Версии модели не проверены")),
+    ]:
+        names = [escape(m) for m in revisions if revisions[m] is state]
+        if names:
+            page.append(f'<p class="{style}">{note} · <strong>{", ".join(names)}</strong></p>')
+    comparisons, timing = [], []
+    for s in report["summary"]:
+        name, n = escape(s["model"]), s["n"]
+        counts = s["transitions"]
+        a, b = s["baseline"], s["candidate"]
+        comparisons.append(
+            [
+                name,
+                f"{a['passed']}/{n}",
+                f"{b['passed']}/{n}",
+                f'<b class="pass">{counts["improved"]}</b> ({s["cases_with_improvements"]})',
+                f'<b class="fail">{counts["regressed"]}</b> ({s["cases_with_regressions"]})',
+                counts["both_fail"],
+                f"{a['errors']} → {b['errors']}",
+            ]
+        )
+        timing.append(
+            [
+                name,
+                f"{pct(a['evidence_precision'])} → {pct(b['evidence_precision'])}",
+                f"{pct(a['evidence_recall'])} → {pct(b['evidence_recall'])}",
+                f"{seconds(a['p50_ms_parsed'])} → {seconds(b['p50_ms_parsed'])}",
+                s["paired_latency_samples"],
+                seconds(s["p50_ms_paired_delta"]),
+            ]
+        )
+    page.append(
+        _table(
+            [
+                model,
+                start,
+                end,
+                t("Gains", "Улучшения"),
+                t("Regressions", "Ухудшения"),
+                t("Both failed", "Дважды неверно"),
+                t("Errors", "Ошибки ответа"),
+            ],
+            comparisons,
+            t("Strict transitions", "Изменения строгой оценки"),
+        )
+    )
+    page.append(
+        "<p><small>"
+        + t(
+            "Gains and regressions show pairs, with distinct cases in parentheses. A case can move "
+            "both ways across repeats.",
+            "В графах улучшений и ухудшений указано число пар, в скобках — число разных заданий. "
+            "На разных повторах одно задание может попасть в обе группы.",
+        )
+        + "</small></p></section>"
+    )
+    label = t("Evidence and timing", "Цитаты и время")
+    page.append(f"<section><h2>{label}</h2>")
+    page.append(
+        _table(
+            [
+                model,
+                t("Precision", "Точность цитат"),
+                t("Recall", "Покрытие"),
+                "p50",
+                t("Parsed pairs", "Разобрано пар"),
+                t("p50 of changes", "p50 разностей"),
+            ],
+            timing,
+            label,
+        )
+    )
+    page.append(
+        "<p><small>"
+        + t(
+            "p50 uses each run’s parsed answers. The last column uses the candidate time minus "
+            "the baseline time for pairs with two parsed answers. Check model revisions and hardware separately.",
+            "Для p50 взяты разобранные ответы каждого прогона. В последней графе для каждой пары "
+            "с двумя разобранными ответами из нового времени вычтено исходное, затем взята медиана. "
+            "Сверьте версии моделей и оборудование отдельно.",
+        )
+        + "</small></p></section>"
+    )
+    _diff_cases(page, report["rows"], t)
+
+
+def _diff_cases(page, rows, t):
+    changes = {
+        "same": t("Identical", "Нет изменений"),
+        "presence": t("Presence", "Наличие значения"),
+        "quotes": t("Quotes only", "Только цитаты"),
+        "value": t("Value only", "Только значение"),
+        "value_and_quotes": t("Value and quotes", "Значение и цитаты"),
+        "unavailable": t("Not comparable", "Нет сравнения"),
+    }
+    labels = {
+        "regressed": ("fail", t("Regression", "Ухудшение")),
+        "improved": ("pass", t("Gain", "Улучшение")),
+        "both_fail": ("error", t("Both failed", "Дважды неверно")),
+        "both_pass": ("pass", t("Both passed", "Дважды верно")),
+    }
+    buttons = {
+        "all": t("All", "Все"),
+        "regressed": t("Regressions", "Ухудшения"),
+        "improved": t("Gains", "Улучшения"),
+        "both_fail": labels["both_fail"][1],
+        "quotes": changes["quotes"],
+        "unavailable": t("Errors", "Ошибки ответа"),
+    }
+    _case_controls(
+        page,
+        buttons,
+        t,
+        t(
+            "Filters match any repeat. Changes compare parsed fields exactly, including quote order. "
+            "The supporting quote counts show distinct citations covering a reference span.",
+            "Для фильтра достаточно одного повтора. Сравниваются все поля ответа, включая порядок цитат. "
+            "В графе подтверждений указаны доли разных цитат с эталонным фрагментом.",
+        ),
+    )
+
+    def explain(outcome):
+        codes = outcome["reasons"] or [outcome["decision"]]
+        if outcome["schema_issue"]:
+            codes = [outcome["schema_issue"]]
+        if outcome["length_stop"]:
+            codes = [*codes, "length"]
+        return ", ".join(escape(t(*_REASONS.get(code, (code, code)))) for code in codes)
+
+    def support(outcome):
+        if not outcome["quote_unique"]:
+            return "—"
+        return f"{outcome['quote_supporting']}/{outcome['quote_unique']}"
+
+    grouped = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        grouped[row["case_id"]][row["model"]].append(row)
+    for cid, batches in grouped.items():
+        flags, badges, details = {"all"}, [], []
+        for model, batch in batches.items():
+            name = escape(model)
+            counts = Counter(r["transition"] for r in batch)
+            flags.update(counts)
+            badges.append(
+                f'<span class="result"><strong>{name}</strong>'
+                + "".join(
+                    f'<b class="{style}">{label} · {counts[key]}</b>'
+                    for key, (style, label) in labels.items()
+                    if counts[key]
+                )
+                + "</span>"
+            )
+            for r in batch:
+                a, b = r["baseline"], r["candidate"]
+                flags.add(r["answer_change"])
+                details.append(
+                    [
+                        name,
+                        r["repeat"] + 1,
+                        explain(a),
+                        explain(b),
+                        f"{support(a)} → {support(b)}",
+                        changes[r["answer_change"]],
+                    ]
+                )
+        table = _table(
+            [
+                t("Model", "Модель"),
+                t("Repeat", "Повтор"),
+                t("Baseline", "Было"),
+                t("Candidate", "Стало"),
+                t("Supporting", "Подтверждения"),
+                t("Changed fields", "Изменения"),
+            ],
+            details,
+            escape(cid),
+        )
+        page.append(_case_markup(cid, badges, flags, table))
+
+
+def _finish(page, report, t, seconds):
+    cfg = report["config"]
     page.append("</div></section></main><footer>")
     page.append(f"<b>Evidence LLM Bench {escape(report['benchmark_version'])}</b>")
     if report["prompt_version"]:
         page.append(f" · {t('Prompt', 'Запрос')} v{escape(report['prompt_version'])}")
-    if dates:
+    if cfg.get("datetime_fields"):
         page.append(
             "<p>"
             + t("Date-time fields", "Поля даты и времени")
@@ -446,7 +678,7 @@ def render_html(report: dict, language: str = "en") -> str:
             + escape(", ".join(cfg["datetime_fields"]))
             + "</p>"
         )
-    if ranges:
+    if cfg.get("integer_range_fields"):
         page.append(
             "<p>"
             + t("Integer ranges", "Целочисленные диапазоны")

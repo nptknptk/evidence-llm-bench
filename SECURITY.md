@@ -9,7 +9,7 @@ downstream routing separately.
 
 Keep review sheets, SQLite checkpoints, original reports and setup records
 private. `--include-answers` can retain source text. The optional local
-Ollama example saves answers for the bundled synthetic data. Reports
+Ollama helper saves answers for every dataset, including custom ones. Reports
 without answers can still contain names, identifiers and usage metadata.
 The HTML view includes model and case IDs. Inspect artifacts before sharing.
 

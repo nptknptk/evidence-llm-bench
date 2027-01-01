@@ -20,6 +20,7 @@ from . import __version__
 from .budget import prepare_prompts
 from .checkpoint import progress
 from .core import PROMPT_VERSION, PROMPT_VERSIONS, load_dataset, prompt_digest, summarize
+from .diff import diff, summarize_diff
 from .files import atomic_write, check_output, parse_json_strict, prepare_outputs
 from .records import compare, make_row, offline
 from .report import render_html
@@ -187,7 +188,7 @@ def _prompt_options(parser):
         "--prompt-version",
         choices=PROMPT_VERSIONS,
         default=PROMPT_VERSION,
-        help="1: original (default), 2: explicit output conventions",
+        help="1: original (default), 2: explicit output conventions, 3: also check source relevance",
     )
     parser.add_argument("--max-tokens", type=int, default=1024, help="Reserved output tokens")
     parser.add_argument("--tokenizer", type=Path, help="Local Hugging Face tokenizer directory")
@@ -232,6 +233,10 @@ def main(argv=None):
         ("run", "Query a chat-completions server"),
         ("score", "Score recorded JSONL predictions"),
         ("compare", "Re-score one or more matching live reports offline"),
+        (
+            "diff",
+            "Find strict regressions and gains between two saved runs, including prompt changes",
+        ),
     ):
         sub = subs.add_parser(name, help=description)
         sub.add_argument("--dataset", type=Path, required=True)
@@ -240,6 +245,22 @@ def main(argv=None):
         sub.add_argument(
             "--html-lang", choices=("en", "ru"), default="en", help="HTML report language"
         )
+        if name == "diff":
+            sub.add_argument(
+                "--fail-on-regression",
+                action="store_true",
+                help="Write the requested reports, then exit 1 if any strict pass became a failure",
+            )
+            for side in ("baseline", "candidate"):
+                sub.add_argument(
+                    f"--{side}",
+                    type=Path,
+                    action="append",
+                    required=True,
+                    metavar="REPORT",
+                    help=f"Original {side} run saved with --include-answers (repeatable)",
+                )
+            continue
         sub.add_argument(
             "--datetime-field",
             action="append",
@@ -356,16 +377,22 @@ def main(argv=None):
         elif args.command == "compare":
             inputs.extend(args.report)
             inputs.extend(args.resources)
+        elif args.command == "diff":
+            inputs.extend(args.baseline)
+            inputs.extend(args.candidate)
         prepare_outputs(outputs, inputs)
         cases, digest = load_dataset(args.dataset)
         if args.command == "run":
             rows, config = run(args, cases, digest)
         elif args.command == "score":
             rows, config = offline(args, cases)
+        elif args.command == "diff":
+            rows, config = diff(args, cases, digest)
         else:
             rows, config = compare(args, cases, digest)
-        config["datetime_fields"] = sorted(set(args.datetime_field))
-        config["integer_range_fields"] = sorted(set(args.integer_range_field))
+        if args.command != "diff":
+            config["datetime_fields"] = sorted(set(args.datetime_field))
+            config["integer_range_fields"] = sorted(set(args.integer_range_field))
         report = {
             "benchmark_version": __version__,
             "prompt_version": config.pop("prompt_version", None),
@@ -375,7 +402,7 @@ def main(argv=None):
             "host_platform": platform.system(),
             "case_count": len(cases),
             "config": config,
-            "summary": summarize(rows),
+            "summary": summarize_diff(rows) if args.command == "diff" else summarize(rows),
             "rows": rows,
         }
         if args.html:
@@ -384,6 +411,9 @@ def main(argv=None):
             args.output, json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
         )
         print(json.dumps(report["summary"], indent=2, ensure_ascii=False, allow_nan=False))
+        if args.command == "diff" and args.fail_on_regression:
+            if any(s["transitions"]["regressed"] for s in report["summary"]):
+                return 1
         return 0
     except KeyboardInterrupt:
         print("Interrupted.", file=sys.stderr)

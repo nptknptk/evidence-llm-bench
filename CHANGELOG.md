@@ -4,8 +4,9 @@
 
 ### Evaluation
 
-- Preserve the original prompt by default. Select experimental prompt 2
-  explicitly. Record a digest of the rendered requests in live reports.
+- Keep the original prompt as the default. Experimental prompt 2 clarifies
+  output conventions. Prompt 3 adds a check on the source and conditions.
+  Record a digest of the rendered requests in live reports.
 - Keep strict accuracy unchanged and add a separate, field-specific
   score for omitted zero seconds in ISO date-times or optional positive
   signs in integer ranges.
@@ -17,6 +18,11 @@
   span, including extra context in otherwise correct answers.
 - Re-score compatible saved live reports with `compare`. Check the dataset
   and prompts, model IDs, repeat grid, request limits and original decisions.
+- Pair runs offline with `diff` to find gains, losses and changed citations
+  across prompt versions. Add `--fail-on-regression` to return a failing
+  status after saving the reports when any strict pass becomes a failure.
+- Reject JSONL predictions with a missing first or intermediate repeat,
+  even when every model is missing the same full set of answers.
 
 ### Workflow
 

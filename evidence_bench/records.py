@@ -85,6 +85,10 @@ def offline(args, cases):
         rows.append(row)
     if not rows:
         raise ValueError("No predictions")
+    # A missing entire repeat leaves a rectangular grid but shifts the attempt count.
+    # _key already rejects negative indices. Do not allocate a range from user input.
+    if max(repeats) != len(repeats) - 1:
+        raise ValueError("Prediction repeats must be consecutive and start at zero")
     # Keys are unique and valid, so equal cardinality implies the full grid.
     missing = len(models) * len(repeats) * len(cases) - len(seen)
     if missing:
@@ -120,7 +124,7 @@ def _live_settings(report, digest, cases):
         raise ValueError("Expected distinct model IDs")
     actual = prompt_digest({c["id"]: prompt(c, version) for c in cases})
     recorded = cfg.get("prompts_sha256")
-    if recorded != actual and not (version == "1" and recorded is None):
+    if recorded != actual and not (version == "1" and "prompts_sha256" not in cfg):
         raise ValueError("Source prompt hash does not match the rendered requests")
     settings = {"prompt_version": version, "prompts_sha256": actual}
     for key in ("repeats", "max_tokens", "max_chars"):
@@ -170,14 +174,45 @@ def _replay_row(record, case, model, repeat, fields, ranges):
     return row
 
 
-def compare(args, cases, digest):
-    fields, ranges = scoring_fields(args, cases)
+def _recorded_revision(config):
+    """Recognize the local helper's structured model note, never guess from free text."""
+    notes = config.get("model_notes")
+    if (
+        len(config["models"]) != 1
+        or not isinstance(notes, str)
+        or not notes.lstrip().startswith("{")
+    ):
+        return None
+    try:
+        model = parse_json_strict(notes).get("model")
+    except ValueError:
+        return None
+    if not isinstance(model, dict) or model.get("id") != config["models"][0]:
+        return None
+    digest = model.get("digest")
+    if isinstance(digest, str) and re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", digest):
+        return digest.removeprefix("sha256:")
+    return None
+
+
+def replay_reports(
+    paths,
+    cases,
+    digest,
+    *,
+    fields=frozenset(),
+    ranges=frozenset(),
+    include_answers=False,
+    resources=(),
+):
+    """Rebuild one full grid and keep per-model provenance separate from report fields."""
     case_map = {c["id"]: c for c in cases}
     rows, sources, models = [], [], []
+    provenance = {}
     shared = None
-    if args.resources and len(args.resources) != len(args.report):
+    if resources and len(resources) != len(paths):
         raise ValueError("Supply one --resources CSV per --report, in order")
-    for index, path in enumerate(args.report):
+    for index, path in enumerate(paths):
         first_row = len(rows)
         raw = path.read_bytes()
         report = parse_json_strict(raw.decode("utf-8"))
@@ -197,7 +232,7 @@ def compare(args, cases, digest):
                 raise ValueError("Unexpected or duplicate live prediction")
             seen.add(key)
             row = _replay_row(record, case_map[cid], model, repeat, fields, ranges)
-            if args.include_answers:
+            if include_answers:
                 row["answer"] = record["answer"]
             rows.append(row)
         sources.append(
@@ -208,8 +243,26 @@ def compare(args, cases, digest):
                 "created_utc": report.get("created_utc"),
             }
         )
-        if args.resources:
-            sources[-1]["resources_sha256"] = join_resources(
-                rows[first_row:], args.resources[index]
-            )
-    return rows, {"mode": "replay", "sources": sources, "models": models, **shared}
+        revision = _recorded_revision(report["config"])
+        for model in batch:
+            provenance[model] = {
+                "recorded_hash": "prompts_sha256" in report["config"],
+                "revision": revision,
+            }
+        if resources:
+            sources[-1]["resources_sha256"] = join_resources(rows[first_row:], resources[index])
+    return rows, {"mode": "replay", "sources": sources, "models": models, **shared}, provenance
+
+
+def compare(args, cases, digest):
+    fields, ranges = scoring_fields(args, cases)
+    rows, config, _ = replay_reports(
+        args.report,
+        cases,
+        digest,
+        fields=fields,
+        ranges=ranges,
+        include_answers=args.include_answers,
+        resources=args.resources,
+    )
+    return rows, config

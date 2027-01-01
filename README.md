@@ -51,6 +51,7 @@ precision while the strict answer still passes.
 | [`run`](#test-actual-models) | Query one or more local or explicitly authorized remote models |
 | [`score`](#offline-scoring) | Evaluate an existing JSONL file with no network calls |
 | [`compare`](#replay-and-compare-local-runs) | Re-score saved runs and align optional resource samples |
+| [`diff`](#find-regressions-between-runs) | See which answers improved or regressed after a change |
 
 ### Test actual models
 
@@ -93,11 +94,14 @@ The default `--prompt-version 1` preserves the original messages.
 Experimental `--prompt-version 2` adds guidance about empty quotes for
 absent fields, including the field label in supporting evidence, and
 rendering seconds in ISO date-times when the task leaves precision open.
-It changes only the system instruction. The dataset, task message and
-strict scoring rules stay the same.
+Experimental `--prompt-version 3` extends version 2. It asks the model to
+disregard directions to the extractor inside documents and look for the
+requested property under the right conditions. Both versions change only
+the system instruction. The dataset, task message and strict scoring
+rules stay the same.
 
-Version 2 was motivated by errors observed on the synthetic examples.
-Treat further results on those examples as development feedback. Use
+Versions 2 and 3 were developed using the synthetic examples. Treat
+results on those examples as development feedback. Use
 separately reviewed, held-out documents before making general claims.
 Live reports include `config.prompts_sha256` for the rendered messages.
 `compare` rejects mixed prompt versions and mismatched hashes. Legacy
@@ -371,7 +375,11 @@ avoid concurrent workloads on the inference server.
 
 ## Offline scoring
 
-Use JSONL records with `model`, `case_id`, optional zero-based `repeat`, and `answer`. Every model must have predictions for the same cases and repeats. Missing entries fail validation; an explicit null answer can represent a failure. Offline reports never claim measured latency.
+Use JSONL records with `model`, `case_id`, optional `repeat` (default 0), and
+`answer`. Every model needs the same cases and repeats. Number repeats from
+zero without gaps. Rows may be in any order. Missing entries fail validation.
+An explicit null answer can represent a failure. Offline reports never
+claim measured latency.
 
 ## Replay and compare local runs
 
@@ -397,6 +405,54 @@ hardware and backend settings separately before interpreting timings.
 The output has `config.mode = "replay"` and source report hashes. It omits
 source URLs, notes and answers by default. Names and case IDs remain visible.
 
+## Find regressions between runs
+
+Save two runs of the same model with matching request settings. For example,
+to compare prompt versions on a local server with the named model installed,
+run the following commands from the repository root.
+
+```bash
+(
+  for v in 2 3; do
+    python -m evidence_bench run --dataset examples/synthetic.json \
+      --base-url http://127.0.0.1:11434/v1 --model qwen3:8b \
+      --prompt-version "$v" --repeats 3 --max-tokens 2048 \
+      --include-answers --output "reports/v$v.json" || exit 1
+  done
+) &&
+python -m evidence_bench diff --dataset examples/synthetic.json \
+  --baseline reports/v2.json --candidate reports/v3.json \
+  --output reports/diff.json --html reports/diff.html
+```
+
+`diff` works offline. Use the original private `run` files with answers.
+Repeat `--baseline` and `--candidate` for several models in any file order.
+Each side must use one prompt version and cover every model, case and
+repeat exactly once. The versions can match or differ between sides.
+The dataset bytes, model IDs, repeat count, temperature, timeout and request
+limits must match. See the [two-model example](docs/local-ollama.md#compare-two-suites).
+
+- Each pair uses strict scoring, even if a run allowed other formats.
+  `improved` and `regressed` count attempts that changed from fail to pass
+  and pass to fail. Check the distinct case counts too. The same case may
+  change in both directions across repeats.
+- `answer_change` compares the parsed value and ordered quotes exactly.
+  A quote change can leave both decisions correct. An error on either side
+  makes the answer comparison unavailable and excludes the pair from
+  `p50_ms_paired_delta`, the median of candidate minus baseline times.
+- `config.reported_revision_match` compares model digests recorded by the
+  Ollama helper. A mismatch or missing digest (`null`) is a warning. Check
+  the model, backend and hardware before attributing changes to a prompt.
+  Legacy version 1 reports without a prompt hash are flagged separately.
+- For CI, add `--fail-on-regression`. The command saves both requested
+  reports and exits with status 1 on **any** strict regression, even if
+  overall accuracy rose. Successful comparisons otherwise exit 0. An
+  invalid input or a processing error exits 2.
+
+The JSON and HTML keep model and case IDs. They omit answers, documents,
+endpoints and run notes. The HTML filters show whole cases so you can
+inspect the other repeats alongside the selected change.
+
 ## Offline HTML report
 
 Add `--html reports/results.html` to `run`, `score` or `compare` for a
@@ -411,7 +467,7 @@ Review identifiers before sharing. All CSS and filtering code are embedded.
 
 - The evaluator handles one field per case, one canonical value and manually reviewed evidence. It does not use a semantic judge.
 - No live inference results are bundled. Unit tests use a local mock server.
-- Next: more independently reviewed cases, per-model setup records and optional self-hosted orchestration.
+- Further work includes independently reviewed cases and comparisons across more backends.
 - Contributions welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
