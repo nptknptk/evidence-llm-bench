@@ -1,0 +1,173 @@
+"""Optional Playwright test. Both the web app and its scripted Ollama API use loopback."""
+
+import argparse
+import json
+import threading
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+from evidence_bench.app import AppServer
+from evidence_bench.workspace import Workspace
+from tests.ollama_stub import OllamaTestCase
+
+
+def answer(data):
+    case = json.loads(data["messages"][1]["content"])
+    docs = case["documents"]
+    if docs[0]["id"] == "doc1":
+        doc = docs[-1]
+        last = doc["paragraphs"][-1]
+        numbered = isinstance(last, dict)
+        # On the built-in example exercise a bad location, then a verified independent retry.
+        index = 0 if len(docs) == 1 and not numbered else len(doc["paragraphs"]) - 1
+        return {
+            "found": True,
+            "value": "8500",
+            "quotes": [
+                {
+                    "document_id": doc["id"],
+                    "paragraph": index,
+                    "text": last["text"] if numbered else last,
+                }
+            ],
+        }
+    return {"found": False, "value": None, "quotes": []}
+
+
+def layout(page, sizes, path, title):
+    for width in sizes:
+        page.set_viewport_size({"width": width, "height": 920})
+        page.evaluate("window.scrollTo(0, 0)")
+        assert page.locator("body > header").count() == 1
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (title, width)
+        if path:
+            page.screenshot(path=path / f"{title}-{width}.png", full_page=True)
+
+
+def check(browser, server, path):
+    context = browser.new_context(accept_downloads=True)
+    errors = []
+
+    def restrict(route):
+        if route.request.url.startswith(server.url + "/"):
+            route.continue_()
+        else:
+            errors.append("Unexpected non-local request")
+            route.abort()
+
+    context.route("**/*", restrict)
+    page = context.new_page()
+    page.set_default_timeout(7000)
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+    page.goto(server.url)
+    choices = page.locator("#inventory input")
+    expect(choices).to_have_count(2)
+    expect(page.locator("#start")).to_be_disabled()
+    choices.nth(0).check()
+    choices.nth(1).check()
+    page.select_option("#bench-version", "2")
+    expect(page.locator("#request-count")).to_contain_text("24")
+    widths = [320, 390, 768, 1366]
+    layout(page, widths, path, "ready")
+    page.click("#start")
+    expect(page.locator("#results article")).to_have_count(2)
+    expect(page.locator("#progress-box")).to_be_hidden()
+    layout(page, widths, path, "complete")
+    with page.expect_download() as downloaded:
+        page.click("#report")
+    assert "Результаты извлечения" in downloaded.value.path().read_text(encoding="utf-8")
+    page.locator("#results button").last.click()
+    expect(page.locator("#doc-model")).to_have_value("scripted-b")
+    expect(page.locator("#doc-version")).to_have_value("2")
+    page.click("#example")
+    page.click("#extract")
+    expect(page.locator(".value")).to_have_text("8500")
+    expect(page.locator("#answer")).to_contain_text("второй запрос")
+    expect(page.locator("#answer mark")).to_contain_text("8500 рублей")
+    page.locator("#answer button").click()
+    assert page.evaluate(
+        "document.activeElement.id === 'text-1' && window.getSelection().toString().includes('8500')"
+    )
+    page.locator("#text-1").blur()
+    layout(page, widths, path, "document")
+    with page.expect_download() as downloaded:
+        page.click("#save")
+    result = json.loads(downloaded.value.path().read_bytes())
+    assert result["status"] == "cited" and result["quotes"][0]["line"] == 4
+    assert [a["variant"] for a in result["attempts"]] == ["original", "numbered_v1"]
+    page.uncheck("#retry")
+    page.click("#extract")
+    expect(page.locator("#answer")).to_contain_text("text_not_in_paragraph")
+    expect(page.locator(".value")).to_have_count(0)
+    page.fill("#instruction", "Updated")
+    expect(page.locator("#save")).to_be_hidden()
+    expect(page.locator(".value")).to_have_count(0)
+    page.click("#clear")
+    page.select_option("#lang", "en")
+    page.fill("#field", "Total")
+    page.set_input_files(
+        "#files",
+        [
+            {"name": "old.md", "mimeType": "text/markdown", "buffer": b"Old offer"},
+            {
+                "name": "new.txt",
+                "mimeType": "text/plain",
+                "buffer": b"New offer\r\n\r\n<img src=x> 8500",
+            },
+        ],
+    )
+    expect(page.locator("#sources textarea")).to_have_count(2)
+    page.click("#extract")
+    expect(page.locator("#answer mark")).to_have_text("<img src=x> 8500")
+    expect(page.locator("#answer img")).to_have_count(0)
+    expect(page.locator("#answer")).to_contain_text("new.txt")
+    expect(page.locator("#answer")).to_contain_text("Line 3")
+    layout(page, widths, path, "english")
+    page.click("#clear")
+    expect(page.locator("#sources textarea")).to_have_count(1)
+    expect(page.locator("#text-1")).to_have_value("")
+    expect(page.locator("#save")).to_be_hidden()
+    page.reload()
+    expect(page.locator("#results article")).to_have_count(2)
+    expect(page.locator("#text-1")).to_have_value("")
+    context.close()
+    assert not errors, errors[:5]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--channel")
+    parser.add_argument("--screens", type=Path)
+    args = parser.parse_args()
+    if args.screens:
+        args.screens.mkdir(parents=True, exist_ok=True)
+    mock = OllamaTestCase()
+    mock.setUp()
+    mock.reply = answer
+    try:
+        workspace = Workspace(ollama_port=mock.server.server_port)
+        with AppServer(workspace, lang="ru") as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with sync_playwright() as pw:
+                    browser = pw.chromium.launch(channel=args.channel, headless=True)
+                    try:
+                        check(browser, server, args.screens)
+                    finally:
+                        browser.close()
+            finally:
+                server.shutdown()
+                thread.join()
+        assert not mock.active
+    finally:
+        mock.doCleanups()
+    print(
+        "Two local models, report, document selection, citation, export and offline checks passed."
+    )
+
+
+if __name__ == "__main__":
+    main()

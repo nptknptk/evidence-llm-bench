@@ -2,6 +2,21 @@
 
 ## Unreleased · 0.2.0.dev0
 
+### Local application
+
+- Start `evidence-bench app` to compare installed Ollama models on a
+  reviewed dataset and carry a model and prompt into document extraction.
+  The local browser interface supports English and Russian. A synthetic
+  dataset ships with the wheel and the portable Python archive.
+- Use `extract` on new UTF-8 documents without a reference answer. Check
+  each quote against its paragraph and locate it by source line. Withhold
+  the value if a quote is invalid or the response is incomplete.
+- Offer one independent retry with numbered paragraphs for extraction
+  when the model gives an invalid citation location. Keep both attempt
+  diagnostics. Reject conflicting results. Benchmark scoring is unchanged.
+- Reuse a selected, already loaded model for extraction without unloading
+  it. Reject known remote aliases and changed model revisions.
+
 ### Evaluation
 
 - Keep the original prompt as the default. Experimental prompt 2 clarifies

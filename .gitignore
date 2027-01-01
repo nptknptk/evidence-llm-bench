@@ -6,6 +6,8 @@ __pycache__/
 reports/
 evidence-draft-*.json
 evidence-review-*.json
+evidence-answer*.json
+evidence-report*.html
 *.egg-info/
 dist/
 build/

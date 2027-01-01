@@ -499,8 +499,8 @@ def _diff_body(page, report, t, pct, seconds):
                 name,
                 f"{a['passed']}/{n}",
                 f"{b['passed']}/{n}",
-                f'<b class="pass">{counts["improved"]}</b> ({s["cases_with_improvements"]})',
-                f'<b class="fail">{counts["regressed"]}</b> ({s["cases_with_regressions"]})',
+                f'<span><b class="pass">{counts["improved"]}</b> ({s["cases_with_improvements"]})</span>',
+                f'<span><b class="fail">{counts["regressed"]}</b> ({s["cases_with_regressions"]})</span>',
                 counts["both_fail"],
                 f"{a['errors']} → {b['errors']}",
             ]

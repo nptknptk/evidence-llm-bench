@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "evidence-llm-bench"
 dynamic = ["version"]
-description = "Reproducible, evidence-grounded LLM document extraction evaluation"
+description = "Compare local language models and extract document fields with source citations"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []
@@ -23,15 +23,18 @@ evidence-bench = "evidence_bench.cli:main"
 [tool.setuptools.dynamic]
 version = {attr = "evidence_bench.__version__"}
 
-[tool.setuptools.packages.find]
-include = ["evidence_bench*"]
+[tool.setuptools]
+packages = ["evidence_bench", "evidence_bench.examples"]
+package-dir = {"evidence_bench.examples" = "examples"}
+include-package-data = false
 
 [project.optional-dependencies]
 tokens = ["transformers>=5,<6", "jinja2>=3.1"]
 monitor = ["psutil>=5.9"]
 
 [tool.setuptools.package-data]
-evidence_bench = ["report.css", "review.css", "review.js"]
+evidence_bench = ["report.css", "review.css", "review.js", "app.html", "app.css", "app.js"]
+"evidence_bench.examples" = ["synthetic.json"]
 
 [tool.ruff]
 line-length = 100

@@ -2,20 +2,111 @@
 
 [Руководство на русском](README.ru.md) · [Changelog](CHANGELOG.md)
 
-Evaluate document extraction locally. Check the returned value, whether the
-quoted words appear in the claimed paragraph, and whether the quotes cover
-the evidence a reviewer selected.
-
-A model may extract `1080` and cite `EUR 1080.`. Those words occur in the
-invoice. If the required evidence is `Final total: EUR 1080.`, the quote
-omits the label that distinguishes the total from other amounts. The
-benchmark records a valid quote and incomplete evidence separately.
+Compare small language models on your computer, then use one to find a
+field in a new document. Inspect the proposed value alongside the lines
+the model cited. The app uses locally installed Ollama models. It never
+trains a model or downloads weights.
 
 Development version 0.2.0.dev0. The core CLI uses Python 3.10+ and its
 standard library. Run from a checkout or install with
 `python -m pip install .` to use the `evidence-bench` command.
 
-## Quick start
+## Open the local app
+
+Start Ollama with a **chat model already installed**. From the repository
+root, run the following command.
+
+```bash
+python -m evidence_bench app
+```
+
+After installation, `evidence-bench app` also works outside the checkout.
+The app opens a browser page on `127.0.0.1`. The terminal prints the same
+URL. Press Ctrl+C there to stop the app. Use `--no-open` to print the URL
+only, `--lang ru` for Russian or `--ollama-port` to change the default 11434.
+
+1. In **Compare**, select one or more local chat models. The app warms
+   each model and runs 12 synthetic cases in English and Russian. Choose
+   one pass for a quick check or three for repeatability. Compare strict
+   passes, unsupported values, citation precision and median response time.
+2. Select **Use for document** to carry the model and prompt into
+   **Document**. Try the editable example, paste text or open UTF-8
+   `.txt` and `.md` files. You can also go straight to this tab.
+3. Enter a field such as `Final price`, optionally specify conditions
+   and format, and select **Extract with citations**. Jump back to each
+   source line to check its meaning. You can save the answer as JSON.
+
+Comparison requires an idle Ollama server. The app releases each model
+it loaded. Extraction can reuse the selected model if it is the only one
+already loaded. The app leaves that model running. A changed revision
+requires a fresh selection. Use `app --dataset path/to/approved.json`
+to benchmark your own reviewed cases. New documents in the **Document**
+tab require no annotations. They never enter the benchmark.
+
+The app keeps the current comparison in memory. Save the HTML before
+starting a new comparison or stopping the app. The document form is
+temporary. A downloaded answer contains the value and quotes, so handle
+it as private data. See [security and data handling](SECURITY.md).
+
+### Portable build
+
+To run on another computer with Python 3.10+ and local Ollama, build a
+single file and copy `dist/evidence-bench.pyz`. The build refuses to replace
+an existing file. Pass `--output` to choose another path.
+
+```bash
+python -m tools.build_app
+python dist/evidence-bench.pyz
+```
+
+With no arguments the archive launches the app. Pass `--help` to see the CLI.
+
+## Extract a field from text
+
+This example uses an existing local model and an existing UTF-8 file.
+Use the exact model ID shown by Ollama. The command prints JSON to standard
+output unless you specify `--output`.
+
+```bash
+python -m evidence_bench extract --model qwen3:8b \
+  --file offer.txt --field "Final price" \
+  --instruction "After discount, digits only" --output reports/answer.json
+```
+
+Repeat `--file` for additional documents. IDs are `doc1`, `doc2` and so on
+in input order. Each nonempty line is a paragraph. A quote has a zero-based
+`paragraph` and a one-based `line` that counts blank lines in the source.
+Names and paths of files are omitted from the prompt.
+
+If a model cites the wrong paragraph, the app can retry once. The checkbox
+in **Document** is on by default. In the CLI, opt in with `--retry-citations`.
+The second request contains explicitly numbered paragraphs and omits the
+previous answer. A value is shown only if both attempts agree on it and
+every quote in the second response passes the location check. A conflicting
+answer, including a change to “not found”, stays invalid. The same request
+limits apply. A failed budget check skips the retry.
+
+The JSON `attempts` list records each request variant, hash, status,
+diagnostic and elapsed time. The overall time sums these requests. Neither
+the app's comparison nor `run` ever retries an incorrect citation.
+
+| Status | Meaning | Exit |
+|---|---|---|
+| `cited` | All quotes occur in their stated paragraphs. Verify that they support the value. | 0 |
+| `not_found` | The model reported no value. Check the document for omissions. | 0 |
+| `invalid` | The answer was incomplete, malformed or had an unverifiable quote, or the request failed. The proposed value is withheld. | 1 |
+
+Input or setup errors exit 2. A quote match is `exact` or `normalized`
+(Unicode NFC and whitespace). For example, `EUR 1080.` may occur in an
+invoice but omit the label in `Final total: EUR 1080.`. On reviewed cases
+the benchmark checks coverage of the required span. On new documents a
+reader must check that the quoted amount really is the total.
+
+Use short passages. The default 24,000-character prompt limit does not
+guarantee that a request fits a model's token window. The CLI also offers
+the [optional tokenizer check](#check-the-context-window-before-inference).
+
+## Try the scorer without a model
 
 Run this offline example from the repository root. No model or account is
 required.
@@ -47,6 +138,8 @@ precision while the strict answer still passes.
 
 | Command | Use it to |
 |---|---|
+| [`app`](#open-the-local-app) | Compare installed Ollama models and open a document |
+| [`extract`](#extract-a-field-from-text) | Propose a field with checked source locations, without a reference answer |
 | [`validate`](#dataset-format) | Check annotations or prepare a blind review sheet |
 | [`run`](#test-actual-models) | Query one or more local or explicitly authorized remote models |
 | [`score`](#offline-scoring) | Evaluate an existing JSONL file with no network calls |

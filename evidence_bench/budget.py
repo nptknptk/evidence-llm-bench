@@ -55,14 +55,18 @@ def check_budget(args, prompts):
     }
 
 
-def prepare_prompts(args, cases):
+def validate_prompts(args, prompts):
     if args.max_tokens < 1 or args.max_chars < 1:
         raise ValueError("max-chars and max-tokens must be positive")
-    version = getattr(args, "prompt_version", PROMPT_VERSION)
-    prompts = {c["id"]: prompt(c, version) for c in cases}
     for cid, msgs in prompts.items():
         if sum(len(m["content"]) for m in msgs) > args.max_chars:
             raise ValueError(
                 f"{cid}: oversize prompt; refusing to truncate or run a partial comparison"
             )
-    return prompts, check_budget(args, prompts)
+    return check_budget(args, prompts)
+
+
+def prepare_prompts(args, cases):
+    version = getattr(args, "prompt_version", PROMPT_VERSION)
+    prompts = {c["id"]: prompt(c, version) for c in cases}
+    return prompts, validate_prompts(args, prompts)

@@ -1,4 +1,4 @@
-"""Run a benchmark against a chat-completions API or score recorded predictions."""
+"""Compare language models and extract fields with source citations from local documents."""
 
 from __future__ import annotations
 
@@ -10,18 +10,18 @@ import math
 import os
 import platform
 import sys
-import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
 from . import __version__
 from .budget import prepare_prompts
 from .checkpoint import progress
+from .client import LOOPBACK, call_model, check_endpoint
 from .core import PROMPT_VERSION, PROMPT_VERSIONS, load_dataset, prompt_digest, summarize
 from .diff import diff, summarize_diff
-from .files import atomic_write, check_output, parse_json_strict, prepare_outputs
+from .extract import extract_files
+from .files import atomic_write, check_output, prepare_outputs
+from .files import parse_json_strict as parse_json_strict
 from .records import compare, make_row, offline
 from .report import render_html
 from .review import validation_summary
@@ -30,82 +30,6 @@ from .values import scoring_fields
 
 def utc_now():
     return dt.datetime.now(dt.timezone.utc).isoformat()
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-def call_model(endpoint, model, messages, max_tokens, timeout, api_key):
-    body = json.dumps(
-        {
-            "model": model,
-            "messages": messages,
-            "temperature": 0,
-            "max_tokens": max_tokens,
-            "stream": False,
-        }
-    ).encode()
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = "Bearer " + api_key
-    req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
-    usage = finish = None
-    start = time.monotonic()
-    try:
-        # Never forward credentials or documents to an HTTP redirect destination.
-        handlers = [NoRedirect()]
-        if urllib.parse.urlsplit(endpoint).hostname in LOOPBACK:
-            handlers.append(urllib.request.ProxyHandler({}))
-        with urllib.request.build_opener(*handlers).open(req, timeout=timeout) as response:
-            raw = response.read(8 * 1024 * 1024 + 1)
-        if len(raw) > 8 * 1024 * 1024:
-            raise ValueError("response too large")
-        data = parse_json_strict(raw.decode("utf-8"))
-        choice = data["choices"][0]
-        usage = data.get("usage")
-        if isinstance(choice, dict):
-            finish = choice.get("finish_reason")
-        content = choice["message"]["content"]
-        if not isinstance(content, str):
-            raise ValueError("invalid content")
-        answer = parse_json_strict(content)
-        return answer, None, (time.monotonic() - start) * 1000, usage, finish
-    except urllib.error.HTTPError as e:
-        error = f"http_{e.code}"
-    except (OSError, http.client.HTTPException):
-        error = "connection_or_timeout"
-    except (ValueError, KeyError, TypeError, IndexError, UnicodeError):
-        error = "invalid_response"
-    return None, error, (time.monotonic() - start) * 1000, usage, finish
-
-
-LOOPBACK = ("localhost", "127.0.0.1", "::1")
-
-
-def check_endpoint(base, allow_remote):
-    u = urllib.parse.urlsplit(base)
-    if (
-        u.scheme not in ("http", "https")
-        or not u.hostname
-        or u.username is not None
-        or u.password is not None
-        or u.query
-        or u.fragment
-        or u.port == 0
-        or any(ord(char) < 33 or ord(char) > 126 or char in "\\?#" for char in base)
-    ):
-        raise ValueError("base URL must be an HTTP(S) URL without credentials, query or fragment")
-    if u.hostname not in LOOPBACK and not allow_remote:
-        raise ValueError(
-            "Remote endpoint requires --allow-remote: documents will be transmitted to it"
-        )
-    if u.scheme != "https" and u.hostname not in LOOPBACK:
-        print(
-            "Warning: remote HTTP transmits documents and credentials without TLS.", file=sys.stderr
-        )
-    return base.rstrip("/") + "/chat/completions"
 
 
 def schedule(models, cases, repeats):
@@ -117,7 +41,7 @@ def schedule(models, cases, repeats):
                 yield repeat, case, model
 
 
-def run(args, cases, digest=None):
+def run(args, cases, digest=None, *, before_request=None, on_result=None):
     fields, ranges = scoring_fields(args, cases)
     endpoint = check_endpoint(args.base_url, args.allow_remote)
     if any(not m.strip() for m in args.model) or len(set(args.model)) != len(args.model):
@@ -155,6 +79,8 @@ def run(args, cases, digest=None):
         if save is not None:
             config["restored_attempts"] = len(rows)
         for repeat, case, model in plan:
+            if before_request is not None:
+                before_request()
             started = utc_now()
             answer, error, elapsed, usage, finish = call_model(
                 endpoint, model, prompts[case["id"]], args.max_tokens, args.timeout, api_key
@@ -177,10 +103,29 @@ def run(args, cases, digest=None):
             if save is not None:
                 save(len(rows), row)
             rows.append(row)
+            if on_result is not None:
+                on_result(row)
+                continue
             result = row["error"] or row["decision"]
             suffix = " (length)" if finish == "length" else ""
             print(f"{model} | {case['id']} | {result}{suffix}", file=sys.stderr)
     return rows, config
+
+
+def make_report(rows, config, digest, case_count):
+    config = dict(config)
+    return {
+        "benchmark_version": __version__,
+        "prompt_version": config.pop("prompt_version", None),
+        "dataset_sha256": digest,
+        "created_utc": utc_now(),
+        "python": platform.python_version(),
+        "host_platform": platform.system(),
+        "case_count": case_count,
+        "config": config,
+        "summary": summarize_diff(rows) if config["mode"] == "diff" else summarize(rows),
+        "rows": rows,
+    }
 
 
 def _prompt_options(parser):
@@ -200,6 +145,32 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="evidence-bench", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subs = parser.add_subparsers(dest="command", required=True)
+    app = subs.add_parser("app", help="Open the local Ollama comparison and extraction workspace")
+    app.add_argument("--lang", choices=("en", "ru"), default="en")
+    app.add_argument("--dataset", type=Path, help="Approved benchmark (default: bundled example)")
+    app.add_argument("--port", type=int, default=0, help="Loopback web port (default: automatic)")
+    app.add_argument("--ollama-port", type=int, default=11434)
+    app.add_argument(
+        "--no-open", action="store_true", help="Print the URL without opening a browser"
+    )
+    extract = subs.add_parser("extract", help="Find one field with citations in local UTF-8 text")
+    _prompt_options(extract)
+    extract.set_defaults(max_tokens=2048)
+    extract.add_argument("--model", required=True, help="Exact locally installed Ollama model ID")
+    extract.add_argument("--ollama-port", type=int, default=11434)
+    extract.add_argument(
+        "--retry-citations",
+        action="store_true",
+        help="If a quote cannot be located, try once more with explicit paragraph numbers",
+    )
+    extract.add_argument("--field", required=True, help="Which field to extract")
+    extract.add_argument("--instruction", default="", help="Optional conditions and output format")
+    extract.add_argument(
+        "--file", type=Path, action="append", required=True, help="UTF-8 input (repeatable)"
+    )
+    extract.add_argument(
+        "--output", type=Path, help="Private JSON with value and quotes (default: stdout)"
+    )
     validate = subs.add_parser(
         "validate", help="Check annotations offline, optionally prepare blind review"
     )
@@ -325,6 +296,12 @@ def main(argv=None):
             sub.add_argument("--predictions", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
+        if args.command == "app":
+            from .app import serve
+
+            return serve(args)
+        if args.command == "extract":
+            return extract_files(args)
         if args.command == "validate":
             cases, digest = load_dataset(args.dataset, allow_drafts=args.allow_drafts)
             prompts, budget = prepare_prompts(args, cases)
@@ -393,18 +370,7 @@ def main(argv=None):
         if args.command != "diff":
             config["datetime_fields"] = sorted(set(args.datetime_field))
             config["integer_range_fields"] = sorted(set(args.integer_range_field))
-        report = {
-            "benchmark_version": __version__,
-            "prompt_version": config.pop("prompt_version", None),
-            "dataset_sha256": digest,
-            "created_utc": utc_now(),
-            "python": platform.python_version(),
-            "host_platform": platform.system(),
-            "case_count": len(cases),
-            "config": config,
-            "summary": summarize_diff(rows) if args.command == "diff" else summarize(rows),
-            "rows": rows,
-        }
+        report = make_report(rows, config, digest, len(cases))
         if args.html:
             atomic_write(args.html, render_html(report, args.html_lang))
         atomic_write(
@@ -418,7 +384,7 @@ def main(argv=None):
     except KeyboardInterrupt:
         print("Interrupted.", file=sys.stderr)
         return 130
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, http.client.HTTPException, OverflowError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 

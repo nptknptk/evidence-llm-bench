@@ -1,13 +1,17 @@
 import copy
+import io
 import json
 import tempfile
 import threading
 import unittest
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 from evidence_bench.cli import call_model, check_endpoint, main, make_row, parse_json_strict
 from evidence_bench.core import load_dataset, prompt, score, summarize
+from evidence_bench.ollama import LocalServer
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "examples/synthetic.json"
@@ -118,6 +122,24 @@ class ScoringTests(unittest.TestCase):
 
 
 class TransportTests(unittest.TestCase):
+    def test_http_errors_release_response_streams_without_echoing_bodies(self):
+        server = LocalServer(11434)
+        for code in (302, 500):
+            with self.subTest(code=code):
+                stream = io.BytesIO(b"private message")
+                err = urllib.error.HTTPError(server.url, code, "reason", {}, stream)
+                with patch("urllib.request.OpenerDirector.open", side_effect=err):
+                    result = call_model(server.url, "small", [], 10, 3, None)
+                self.assertEqual(result[1], f"http_{code}")
+                self.assertTrue(stream.closed)
+                stream = io.BytesIO(b"private message")
+                err = urllib.error.HTTPError(server.url, code, "reason", {}, stream)
+                with patch.object(server.opener, "open", side_effect=err):
+                    with self.assertRaisesRegex(ValueError, f"HTTP {code}") as captured:
+                        server.inventory()
+                self.assertNotIn("private message", str(captured.exception))
+                self.assertTrue(stream.closed)
+
     def test_local_api_and_errors(self):
         case = load_dataset(DATA)[0][0]
         received = []

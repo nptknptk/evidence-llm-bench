@@ -7,84 +7,19 @@ import json
 import subprocess
 import sys
 import time
-import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 
 from evidence_bench import __version__
 from evidence_bench.budget import prepare_prompts
-from evidence_bench.cli import NoRedirect, utc_now
 from evidence_bench.cli import main as bench
+from evidence_bench.cli import utc_now
 from evidence_bench.core import PROMPT_VERSIONS, load_dataset, prompt_digest
-from evidence_bench.files import atomic_write, parse_json_strict
+from evidence_bench.files import atomic_write
+from evidence_bench.ollama import WARMUP, LocalServer
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "examples/synthetic.json"
-WARMUP = "Reply with the single word OK."
-
-
-class LocalServer:
-    def __init__(self, port):
-        self.url = f"http://127.0.0.1:{port}"
-        self.opener = urllib.request.build_opener(NoRedirect(), urllib.request.ProxyHandler({}))
-
-    def api(self, route, data=None):
-        body = json.dumps(data).encode() if data is not None else None
-        req = urllib.request.Request(
-            self.url + "/api/" + route, body, {"Content-Type": "application/json"}
-        )
-        with self.opener.open(req, timeout=180) as response:
-            payload = response.read(8 * 1024**2 + 1)
-        if len(payload) > 8 * 1024**2:
-            raise ValueError("Ollama response too large")
-        result = parse_json_strict(payload.decode("utf-8"))
-        if not isinstance(result, dict) or result.get("error"):
-            raise ValueError(f"Ollama API error on {route}")
-        return result
-
-    def idle(self):
-        if self.api("ps")["models"] != []:
-            raise ValueError("Expected a dedicated idle server. No existing model will be unloaded")
-
-    def snapshot(self, model):
-        current = self.api("ps")["models"]
-        if (
-            len(current) != 1
-            or current[0]["name"] != model["name"]
-            or current[0]["digest"] != model["digest"]
-        ):
-            raise ValueError("Unexpected active models or model revision")
-        active = current[0]
-        return {
-            "id": model["name"],
-            "digest": active["digest"],
-            "quantization": model["details"]["quantization_level"],
-            "parameters": model["details"].get("parameter_size"),
-            "context_window": active.get("context_length"),
-            "runner": active.get("runner"),
-        }
-
-    @contextmanager
-    def warmed(self, model):
-        self.idle()
-        name = model["name"]
-        warm = self.api(
-            "chat",
-            {
-                "model": name,
-                "stream": False,
-                "messages": [{"role": "user", "content": WARMUP}],
-                "options": {"temperature": 0, "num_predict": 16},
-            },
-        )
-        setup = self.snapshot(model)
-        try:
-            yield setup, {k: v for k, v in warm.items() if k.endswith(("_duration", "_count"))}
-        finally:
-            # Never unload another model or a changed revision.
-            if self.snapshot(model) != setup:
-                raise ValueError("Server settings changed while measuring")
-            self.api("generate", {"model": name, "keep_alive": 0, "stream": False})
 
 
 @contextmanager
@@ -127,15 +62,12 @@ def suite(args):
     cases, dataset_hash = load_dataset(dataset)
     prompts, _ = prepare_prompts(args, cases)
     prompts_hash = prompt_digest(prompts)
-    available = {m["name"]: m for m in server.api("tags")["models"]}
+    available = server.inventory()
     backend = server.api("version")["version"]
     if len(set(args.model)) != len(args.model):
         raise ValueError("Duplicate model ID")
     for name in args.model:
-        if name not in available:
-            raise ValueError(f"Local model is not installed: {name}")
-        if available[name].get("remote_host") or available[name].get("remote_model"):
-            raise ValueError(f"Expected a local model, found a remote model: {name}")
+        server.require_local(available, name)
     server.idle()
     if args.check:
         print(

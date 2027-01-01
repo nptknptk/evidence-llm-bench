@@ -30,6 +30,14 @@ Chromium installed, run `python tests/browser_review.py` from the repository
 root. Pass `--channel chrome` to use an installed Chrome browser. The
 standard test suite and CLI do not require Playwright.
 
+For the local app, run `python -m tests.browser_app` with the same browser
+prerequisites. It uses a disposable loopback server and scripted replies.
+It covers model selection, report download, extraction across files, source
+navigation and the two interface languages. Pass `--channel chrome` to use
+an installed Chrome. Keep any screenshots outside the tracked source tree.
+When adding runtime files, update the portable build allowlist in
+`tools/build_app.py` and the package settings in `pyproject.toml`.
+
 - Show how a scoring change affects strict accuracy, errors and evidence
   denominators. Add regression tests for correct, missing and malformed data.
 - Assign a new version to changed model instructions. Preserve old prompts
