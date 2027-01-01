@@ -1,13 +1,18 @@
 "use strict";
 const t = (en, ru) => (document.documentElement.lang === "ru" ? ru : en);
-const { cases, digest } = JSON.parse(document.getElementById("tasks").textContent);
+const { cases, digest, retained } = JSON.parse(document.getElementById("tasks").textContent);
 const get = (id) => document.getElementById(id);
 const modes = Array.from(document.querySelectorAll('input[name="mode"]'));
 const fresh = (_, i) => ({ number: i + 1, status: "", value: "", evidence: [], note: "" });
-let answers = cases.map(fresh),
+let answers = cases.map((task, i) => retained?.[i] ?? fresh(task, i)),
   index = 0,
   dirty = false;
 const active = () => answers[index];
+const previous = () => {
+  let i = index - 1;
+  while (i >= 0 && retained?.[i]) i--;
+  return i;
+};
 const openNote = t("Comment", "Замечание");
 const valid = (r) =>
   (r.status === "present" && r.value.trim() && r.evidence.length > 0) ||
@@ -38,7 +43,7 @@ function progress(currentOnly = false) {
     : index + 1 < cases.length
       ? t("Next", "Дальше")
       : t("First incomplete case", "К пропущенным");
-  get("prev").disabled = index === 0;
+  get("prev").disabled = previous() < 0;
   const update = (b, i) => {
     const done = !!valid(answers[i]);
     b.classList.toggle("done", done);
@@ -178,7 +183,8 @@ function next() {
     get("docs").querySelector("input").focus();
     return;
   }
-  show(index + 1 < cases.length ? index + 1 : answers.findIndex((r) => !valid(r)));
+  const nextOpen = answers.findIndex((r, i) => i > index && !valid(r));
+  show(nextOpen >= 0 ? nextOpen : answers.findIndex((r) => !valid(r)));
 }
 for (const radio of modes)
   radio.addEventListener("change", () => {
@@ -214,7 +220,7 @@ get("note").addEventListener("input", () => {
   active().note = get("note").value;
   edit();
 });
-get("prev").addEventListener("click", () => show(index - 1));
+get("prev").addEventListener("click", () => show(previous()));
 get("next").addEventListener("click", next);
 cases.forEach((c, i) => {
   const b = el("button", String(i + 1));
@@ -226,7 +232,9 @@ function save() {
   const done = allDone();
   const data = { version: 1, dataset_sha256: digest, complete: done, responses: answers };
   const link = document.createElement("a");
-  link.download = "evidence-" + (done ? "review" : "draft") + "-" + digest.slice(0, 8) + ".json";
+  link.download =
+    "evidence-" + (done ? "review" : "draft") + "-" + digest.slice(0, 8) +
+    (retained ? "-recheck" : "") + ".json";
   link.href = URL.createObjectURL(
     new Blob([JSON.stringify(data, null, 2) + "\n"], { type: "application/json" }),
   );
@@ -329,4 +337,4 @@ window.addEventListener("beforeunload", (e) => {
   }
 });
 get("digest").textContent = digest;
-show(0, false);
+show(Math.max(0, answers.findIndex((r) => !valid(r))), false);

@@ -55,6 +55,9 @@ textarea {resize:vertical}
 #present label,#noteLabel {font-size:.95rem;font-weight:600;display:block}
 #noteLabel {margin-top:16px} #noteLabel small {font-weight:400}
 #chosen {margin-top:3px;overflow-wrap:anywhere}
+.example {margin:.3rem 0;font-size:.89rem}
+.example summary {color:var(--ok);cursor:pointer;padding:4px 0}
+.example p {margin:.15rem 0 .45rem;border-left:2px solid var(--ok);padding-left:10px}
 #problem,#notice {font-size:.95rem;margin-top:12px;color:var(--warning);font-weight:550}
 .pager {margin-top:20px}
 .pager button {min-width:100px;min-height:44px;font-size:1rem}

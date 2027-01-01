@@ -217,6 +217,11 @@ def main(argv=None):
     review.add_argument(
         "--review-answers", type=Path, help="Check a completed review JSON without approving cases"
     )
+    validate.add_argument(
+        "--review-followup",
+        type=Path,
+        help="With --review-answers, write new private HTML retaining only undisputed responses",
+    )
     validate.add_argument("--html-lang", choices=("en", "ru"), default="en", help="Form language")
     for name, description in (
         ("run", "Query a chat-completions server"),
@@ -297,9 +302,14 @@ def main(argv=None):
         if args.command == "validate":
             cases, digest = load_dataset(args.dataset, allow_drafts=args.allow_drafts)
             prompts, budget = prepare_prompts(args, cases)
-            review_path = args.review_sheet or args.review_form
+            if args.review_followup and not args.review_answers:
+                raise ValueError("--review-followup requires --review-answers")
+            review_path = args.review_sheet or args.review_form or args.review_followup
             if review_path:
-                check_output(review_path, [args.dataset])
+                sources = [args.dataset]
+                if args.review_answers:
+                    sources.append(args.review_answers)
+                check_output(review_path, sources)
             print(
                 json.dumps(
                     validation_summary(
@@ -312,6 +322,7 @@ def main(argv=None):
                         form=args.review_form,
                         language=args.html_lang,
                         answers=args.review_answers,
+                        followup=args.review_followup,
                     ),
                     indent=2,
                 )

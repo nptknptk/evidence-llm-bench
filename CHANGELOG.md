@@ -19,6 +19,8 @@
 - Export a blind Markdown worksheet or a fillable offline HTML form.
   Check returned JSON against the same dataset without changing approvals.
   The new industrial draft remains unapproved.
+- Prepare a private follow-up form for the original reviewer. Preserve
+  their undisputed responses and reopen only the cases needing discussion.
 - Optionally check the prompt and reserved output against a local chat
   tokenizer before starting inference.
 - Resume live runs from per-attempt SQLite checkpoints.

@@ -141,6 +141,76 @@ class ReviewFormTests(TestCase):
         )
         self.assertNotIn("private", json.dumps(report))
 
+    @patch("evidence_bench.cli.call_model")
+    def test_followup_retains_only_the_reviewers_undisputed_entries(self, call):
+        returned = self.root / "answers.json"
+        form = self.root / "again.html"
+        self.rows[0]["value"] = "value-under-review"
+        self.rows[1]["note"] = "note-under-review"
+        self.rows[3]["value"] = "  " + self.rows[3]["value"] + "  "
+        self.rows[7]["evidence"].reverse()
+        original = json.dumps(self.data).encode()
+        returned.write_bytes(original)
+        summary = self.invoke(
+            "--review-answers", str(returned), "--review-followup", str(form), "--html-lang", "ru"
+        )
+        self.assertEqual(summary["review"], reconcile(self.cases, self.digest, original))
+        self.assertTrue(summary["followup_created"])
+        self.assertFalse(summary["ready_to_run"])
+        self.assertEqual(returned.read_bytes(), original)
+        self.assertEqual(self.source.read_bytes(), DRAFT.read_bytes())
+        text = form.read_text()
+        self.assertIn("Повторная проверка", text)
+        self.assertNotIn("under-review", text)
+        self.assertNotIn("value_differs", text)
+        (payload,) = re.findall(
+            '<script type="application/json" id="tasks">(.*?)</script>', text, re.S
+        )
+        data = json.loads(payload)
+        self.assertEqual(data.pop("retained"), [None, None, *self.rows[2:]])
+        (blind,) = re.findall(
+            '<script type="application/json" id="tasks">(.*?)</script>',
+            review_form(self.cases, self.digest),
+            re.S,
+        )
+        self.assertEqual(data, json.loads(blind))
+        call.assert_not_called()
+
+    def test_clean_review_succeeds_without_producing_a_followup(self):
+        path = self.root / "responses.json"
+        form = self.root / "again.html"
+        path.write_text(json.dumps(self.data))
+        result = self.invoke("--review-answers", str(path), "--review-followup", str(form))
+        self.assertFalse(result["followup_created"])
+        self.assertFalse(result["ready_to_run"])
+        self.assertFalse(form.exists())
+
+    def test_followup_requires_a_matching_completed_review(self):
+        path = self.root / "responses.json"
+        form = self.root / "again.html"
+        self.invoke("--review-followup", str(form), status=2)
+        for data in (
+            dict(self.data, complete=False),
+            dict(self.data, dataset_sha256="changed"),
+        ):
+            path.write_text(json.dumps(data))
+            self.invoke("--review-answers", str(path), "--review-followup", str(form), status=2)
+            self.assertFalse(form.exists())
+
+    def test_followup_cannot_overwrite_review_dataset_or_an_existing_form(self):
+        path = self.root / "responses.json"
+        form = self.root / "again.html"
+        self.rows[0]["note"] = "needs discussion"
+        path.write_text(json.dumps(self.data))
+        form.write_text("existing work")
+        for target in (path, self.source, form):
+            with self.subTest(target=target):
+                original = target.read_bytes()
+                self.invoke(
+                    "--review-answers", str(path), "--review-followup", str(target), status=2
+                )
+                self.assertEqual(target.read_bytes(), original)
+
     def test_drafts_malformed_rows_and_stale_reviews_fail(self):
         path = self.root / "responses.json"
         for change in (

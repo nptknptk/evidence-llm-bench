@@ -47,7 +47,9 @@ cases, revisions and plausible distractors where relevant.
 3. Match the dataset hash and compare results. For a completed HTML form,
    use `--review-answers` with the returned JSON. Check exact quotation
    boundaries yourself. Resolve ambiguity in instructions, units, dates
-   and evidence. Re-review changed cases.
+   and evidence. To revisit open cases on the same dataset, use
+   `--review-followup` only with the original reviewer. Re-review changed
+   cases using a fresh form.
 4. Only then mark the reviewed cases approved. Describe the review in the
    pull request without posting private notes or personal data.
 

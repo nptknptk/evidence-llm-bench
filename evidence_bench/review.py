@@ -96,7 +96,7 @@ def _review_reasons(case, row, number):
     return reasons
 
 
-def reconcile(cases, digest, raw):
+def _checked_responses(cases, digest, raw):
     data = parse_json_strict(raw.decode("utf-8-sig"))
     if (
         not isinstance(data, dict)
@@ -116,13 +116,20 @@ def reconcile(cases, digest, raw):
         if reasons:
             counts.update(reasons)
             discussion.append({"number": i, "reasons": reasons})
-    return {
+    summary = {
         "response_file_sha256": hashlib.sha256(raw).hexdigest(),
         "checked": ["presence", "normalized_value", "paragraph_references"],
         "requires_discussion": len(discussion),
         "reason_counts": dict(counts),
         "discussion": discussion,
     }
+    return summary, rows
+
+
+def reconcile(cases, digest, raw):
+    """Return only the public fields of a reconciliation, without submitted answers."""
+    summary, _ = _checked_responses(cases, digest, raw)
+    return summary
 
 
 def validation_summary(
@@ -136,14 +143,29 @@ def validation_summary(
     form=None,
     language="en",
     answers=None,
+    followup=None,
 ):
     path = sheet or form
+    review = retained = None
+    if followup is not None and answers is None:
+        raise ValueError("A follow-up requires a completed review")
+    if answers is not None:
+        review, rows = _checked_responses(cases, digest, answers.read_bytes())
+        if followup is not None and review["discussion"]:
+            path = followup
+            disputed = {item["number"] for item in review["discussion"]}
+            # Never copy from gold or expose the original disputed entries.
+            retained = [None if row["number"] in disputed else row for row in rows]
     if path is not None:
         if path.exists():
             raise ValueError(
                 "Review sheet already exists. Choose a new path to preserve annotations"
             )
-        text = worksheet(cases, digest) if sheet else review_form(cases, digest, language)
+        text = (
+            worksheet(cases, digest)
+            if sheet
+            else review_form(cases, digest, language, retained=retained)
+        )
         atomic_write(path, text)
     pending = sum(not c["approved"] for c in cases)
     result = {
@@ -157,6 +179,8 @@ def validation_summary(
         "ready_to_run": pending == 0,
         "max_prompt_chars": max(sum(len(m["content"]) for m in msgs) for msgs in prompts.values()),
     }
-    if answers is not None:
-        result["review"] = reconcile(cases, digest, answers.read_bytes())
+    if review is not None:
+        result["review"] = review
+    if followup is not None:
+        result["followup_created"] = retained is not None
     return result

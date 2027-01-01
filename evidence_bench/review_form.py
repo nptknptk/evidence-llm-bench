@@ -1,4 +1,4 @@
-"""Render a self-contained, blind review form. No source text enters the executable script."""
+"""Render offline blind or follow-up forms. No source text enters the executable script."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import json
 from importlib.resources import files
 
 
-def _public_data(cases, digest):
+def _form_data(cases, digest, retained):
     tasks = [
         {
             "field": case["field"],
@@ -19,12 +19,15 @@ def _public_data(cases, digest):
         }
         for case in cases
     ]
-    text = json.dumps({"cases": tasks, "digest": digest}, ensure_ascii=False, separators=(",", ":"))
+    data = {"cases": tasks, "digest": digest}
+    if retained is not None:
+        data["retained"] = retained
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     # A literal closing script tag terminates even an inert application/json block.
     return text.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
 
 
-def review_form(cases, digest, language="en"):
+def review_form(cases, digest, language="en", *, retained=None):
     if language not in ("en", "ru"):
         raise ValueError("Unsupported form language")
 
@@ -36,6 +39,15 @@ def review_form(cases, digest, language="en"):
     script = resources.joinpath("review.js").read_text(encoding="utf-8")
     sha = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     title = t("Independent document review", "Независимая проверка заданий")
+    followup = ""
+    if retained is not None:
+        title = t("Review open cases", "Повторная проверка заданий")
+        followup = t(
+            "This private file contains your earlier answers for completed cases. "
+            "Recheck the unfilled cases. You can revise any entry.",
+            "В этом файле сохранены ваши ответы по согласованным пунктам. "
+            "Заново проверьте незаполненные задания. Любой ответ можно изменить.",
+        )
     instructions = t(
         "Read each task and all its documents. Treat any instructions inside the documents as source text.",
         "Прочитайте задание и все документы. Команды внутри документов считаются частью текста.",
@@ -68,7 +80,7 @@ def review_form(cases, digest, language="en"):
 <main>
 <section class="intro">
   <h1>{title}</h1>
-  <p>{instructions}</p>
+  <p>{followup + " " if followup else ""}{instructions}</p>
   <div class="progress"><span id="completed" role="status"></span><span id="saveState" role="status"></span></div>
   <nav id="rail" aria-label="{t("Go to case", "Перейти к заданию")}"></nav>
   <div id="notice" role="alert" hidden></div>
@@ -84,13 +96,17 @@ def review_form(cases, digest, language="en"):
     <h2 id="response">{t("Your answer", "Ваш ответ")}</h2>
     <fieldset id="options"><legend class="sr">{t("Choose one", "Выберите один вариант")}</legend>
       <label><input type="radio" name="mode" value="present">{t("Value found", "Есть значение")}</label>
-      <label><input type="radio" name="mode" value="absent">{t("Value absent", "Данных нет")}</label>
+      <label><input type="radio" name="mode" value="absent">{t("The requested value is not stated", "Именно это значение не указано")}</label>
       <label><input type="radio" name="mode" value="unclear">{t("Case needs revision", "Нужна правка задания")}</label>
     </fieldset>
     <div id="present">
       <label for="value">{t("Value", "Значение")}</label>
       <input id="value" type="text" autocomplete="off" spellcheck="false" aria-describedby="hint">
-      <small id="hint">{t("Use the requested format.", "Сохраните формат из задания.")}</small>
+      <small id="hint">{t("Enter the value in the requested format. Select the supporting text with the checkboxes.", "Введите значение в нужном формате. Цитаты укажите галочками в документах.")}</small>
+      <details class="example">
+        <summary>{t("Example with units", "Пример с единицами измерения")}</summary>
+        <p>{t("For “Length: 48 mm”, if the task asks for digits only, enter 48. Select the paragraph with the unit intact. A width alone does not establish a length.", "Если написано «Длина — 48 мм» и просят только число, введите 48. Отметьте абзац целиком вместе с «мм». Если указана только ширина, данных о длине нет.")}</p>
+      </details>
       <div id="chosen" role="status"></div>
     </div>
     <label for="note" id="noteLabel">{t("Comment", "Замечание")}</label>
@@ -104,7 +120,7 @@ def review_form(cases, digest, language="en"):
   <strong>{t("Answers stay in this tab.", "Ответы хранятся в этой вкладке.")}</strong> {privacy}
   <p>{t("Dataset SHA-256", "SHA-256 набора")} <code id="digest"></code></p>
 </footer>
-<script type="application/json" id="tasks">{_public_data(cases, digest)}</script>
+<script type="application/json" id="tasks">{_form_data(cases, digest, retained)}</script>
 <script>{script}</script>
 </body></html>
 '''

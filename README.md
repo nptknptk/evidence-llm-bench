@@ -184,6 +184,25 @@ An incomplete form or a different dataset hash fails validation.
 Matching hashes bind the review to the dataset bytes. They do not authenticate
 the reviewer. No command changes the dataset or grants approval.
 
+For a second pass by the **same reviewer**, add `--review-followup` and
+choose a new path. This file contains private responses. Use the original
+blank form for a different reviewer.
+
+```bash
+python -m evidence_bench validate --allow-drafts \
+  --dataset examples/industrial.draft.json \
+  --review-answers reports/returned-review.json \
+  --review-followup reports/recheck.html
+```
+
+The form keeps the reviewer's undisputed entries, leaves the others blank
+and opens at the first one to revisit. It does not show the earlier disputed
+values, comments or proposed gold answers. **Next** skips completed cases.
+The new download ends in `-recheck.json` and contains the full review.
+Check it with `--review-answers` against the same dataset. If every entry
+matches and there are no comments, validation succeeds with
+`followup_created: false` and creates no file.
+
 See [examples/synthetic.json](examples/synthetic.json). Twelve fictional examples in English and Russian cover deadlines, revised terms, absence, distractors, multiple documents and embedded prompt injection. No production data is included. This small set is suitable for smoke tests. It cannot establish model superiority.
 
 Each case has a unique ID, field, extraction instruction, ordered paragraphs with stable document IDs, explicit approval and a gold answer. Paragraph indices start at zero.
