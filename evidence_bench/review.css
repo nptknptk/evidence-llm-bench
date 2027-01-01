@@ -61,7 +61,7 @@ fieldset {border:0;margin:10px 0 18px;padding:0}
 fieldset label {display:flex;align-items:center;gap:10px;cursor:pointer;padding:7px 0}
 fieldset label:has(input:checked) {color:var(--ok);font-weight:600}
 input[type=text],textarea {display:block;width:100%;margin:6px 0;background:white;min-height:44px;border:1px solid #8da49e;border-radius:4px;padding:8px 10px}
-#separator {border-left:3px solid var(--ok);padding-left:12px;margin:12px 0}
+#separator {margin:12px 0}
 #separator p {margin:0 0 8px;font-size:.94rem;color:var(--ink)}
 #usePoint {min-height:44px;font-weight:550;color:var(--ok);border-color:var(--ok)}
 textarea {resize:vertical}
