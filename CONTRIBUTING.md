@@ -24,6 +24,12 @@ The tests use loopback mock servers. They require neither installed models
 nor access to the internet. Run `ruff check evidence_bench tests tools` and
 `ruff format --check evidence_bench tests tools` when Ruff is available.
 
+For changes to the review forms, an optional browser check uses a temporary
+synthetic dataset and an offline browser context. With Playwright and
+Chromium installed, run `python tests/browser_review.py` from the repository
+root. Pass `--channel chrome` to use an installed Chrome browser. The
+standard test suite and CLI do not require Playwright.
+
 - Show how a scoring change affects strict accuracy, errors and evidence
   denominators. Add regression tests for correct, missing and malformed data.
 - Assign a new version to changed model instructions. Preserve old prompts
@@ -48,8 +54,9 @@ cases, revisions and plausible distractors where relevant.
    use `--review-answers` with the returned JSON. Check exact quotation
    boundaries yourself. Resolve ambiguity in instructions, units, dates
    and evidence. To revisit open cases on the same dataset, use
-   `--review-followup` only with the original reviewer. Re-review changed
-   cases using a fresh form.
+   `--review-followup` only with the original reviewer. Check the returned
+   file with `--review-answers` and the preceding file with `--review-parent`
+   in the same command. Re-review changed cases using a fresh form.
 4. Only then mark the reviewed cases approved. Describe the review in the
    pull request without posting private notes or personal data.
 

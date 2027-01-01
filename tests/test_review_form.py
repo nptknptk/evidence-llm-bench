@@ -168,13 +168,92 @@ class ReviewFormTests(TestCase):
         )
         data = json.loads(payload)
         self.assertEqual(data.pop("retained"), [None, None, *self.rows[2:]])
+        self.assertEqual(data.pop("parent_review_sha256"), hashlib.sha256(original).hexdigest())
         (blind,) = re.findall(
             '<script type="application/json" id="tasks">(.*?)</script>',
             review_form(self.cases, self.digest),
             re.S,
         )
-        self.assertEqual(data, json.loads(blind))
+        expected = json.loads(blind)
+        expected["cases"][2:] = [None] * (len(self.rows) - 2)
+        self.assertEqual(data, expected)
         call.assert_not_called()
+
+    def test_practice_is_optional_and_independent_of_review_data(self):
+        for language, title in (("ru", "Разминка на минуту"), ("en", "One-minute warm-up")):
+            html = review_form(self.cases, self.digest, language)
+            self.assertIn(title, html)
+            practice = html.split('<details class="practice">')[1].split("</details>")[0]
+            self.assertEqual(practice.count('class="practice-item"'), 3)
+            self.assertEqual(practice.count('data-correct="1"'), 3)
+            self.assertEqual(practice.count('role="status"'), 3)
+            self.assertNotIn("<input", practice)
+            for case in self.cases:
+                self.assertNotIn(case["instruction"], practice)
+
+    def test_followup_checks_previous_bytes_and_all_carried_answers(self):
+        parent = self.root / "previous.json"
+        path = self.root / "updated.json"
+        form = self.root / "further.html"
+        previous = copy.deepcopy(self.data)
+        for i in (1, 4):
+            previous["responses"][i]["note"] = "case needs another look"
+        parent.write_text(json.dumps(previous))
+        self.data["parent_review_sha256"] = hashlib.sha256(parent.read_bytes()).hexdigest()
+        self.rows[4]["note"] = "private follow-up comment"
+        path.write_text(json.dumps(self.data))
+        args = ("--review-answers", str(path))
+        self.assertFalse(self.invoke(*args)["review"]["parent_verified"])
+        checked = (*args, "--review-parent", str(parent))
+        summary = self.invoke(*checked, "--review-followup", str(form))
+        self.assertTrue(summary["review"]["parent_verified"])
+        self.assertEqual(summary["review"]["requires_discussion"], 1)
+        self.assertFalse(summary["ready_to_run"])
+        self.assertNotIn("private follow-up comment", form.read_text())
+        (raw,) = re.findall(
+            '<script type="application/json" id="tasks">(.*?)</script>', form.read_text(), re.S
+        )
+        data = json.loads(raw)
+        self.assertEqual(
+            data["parent_review_sha256"], hashlib.sha256(path.read_bytes()).hexdigest()
+        )
+        self.assertEqual([i for i, case in enumerate(data["cases"]) if case], [4])
+        self.assertEqual(data["retained"][1], self.rows[1])
+        self.assertIsNone(data["retained"][4])
+        # A change in spacing can pass normalized scoring but still alter an earlier response.
+        self.rows[0]["value"] += " "
+        path.write_text(json.dumps(self.data))
+        self.assertEqual(self.invoke(*args)["review"]["requires_discussion"], 1)
+        self.invoke(*checked, status=2)
+        self.rows[0]["value"] = self.rows[0]["value"].rstrip()
+        path.write_text(json.dumps(self.data))
+        parent.write_bytes(parent.read_bytes() + b"\n")
+        self.invoke(*checked, status=2)
+
+    def test_parent_check_rejects_missing_link_and_completed_or_invalid_parent(self):
+        parent = self.root / "earlier.json"
+        path = self.root / "current.json"
+        path.write_text(json.dumps(self.data))
+        parent.write_bytes(path.read_bytes())
+        self.invoke("--review-parent", str(parent), status=2)
+        args = ("--review-answers", str(path), "--review-parent", str(parent))
+        self.invoke(*args, status=2)
+        for earlier in (
+            self.data,
+            dict(self.data, dataset_sha256="changed"),
+            dict(self.data, complete=False),
+        ):
+            parent.write_text(json.dumps(earlier))
+            sha = hashlib.sha256(parent.read_bytes()).hexdigest()
+            path.write_text(json.dumps(dict(self.data, parent_review_sha256=sha)))
+            self.invoke(*args, status=2)
+
+    def test_invalid_parent_hash_is_rejected_even_without_a_parent_file(self):
+        path = self.root / "bad.json"
+        for value in (None, 42, False, [], "a" * 63, "Z" * 64, "0" * 64 + "\n"):
+            with self.subTest(value=value):
+                path.write_text(json.dumps(dict(self.data, parent_review_sha256=value)))
+                self.invoke("--review-answers", str(path), status=2)
 
     def test_clean_review_succeeds_without_producing_a_followup(self):
         path = self.root / "responses.json"

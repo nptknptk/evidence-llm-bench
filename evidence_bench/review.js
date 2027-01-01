@@ -1,6 +1,12 @@
 "use strict";
 const t = (en, ru) => (document.documentElement.lang === "ru" ? ru : en);
-const { cases, digest, retained } = JSON.parse(document.getElementById("tasks").textContent);
+const {
+  cases,
+  digest,
+  retained,
+  parent_review_sha256: parentHash,
+} = JSON.parse(document.getElementById("tasks").textContent);
+const visible = cases.map((_, i) => i).filter((i) => !retained?.[i]);
 const get = (id) => document.getElementById(id);
 const modes = Array.from(document.querySelectorAll('input[name="mode"]'));
 const fresh = (_, i) => ({ number: i + 1, status: "", value: "", evidence: [], note: "" });
@@ -8,18 +14,28 @@ let answers = cases.map((task, i) => retained?.[i] ?? fresh(task, i)),
   index = 0,
   dirty = false;
 const active = () => answers[index];
-const previous = () => {
-  let i = index - 1;
-  while (i >= 0 && retained?.[i]) i--;
-  return i;
-};
+const previous = () => visible[visible.indexOf(index) - 1] ?? -1;
 const openNote = t("Comment", "Замечание");
 const valid = (r) =>
   (r.status === "present" && r.value.trim() && r.evidence.length > 0) ||
   r.status === "absent" ||
   (r.status === "unclear" && r.note.trim().length > 0);
-const completed = () => answers.filter(valid).length;
-const allDone = () => completed() === cases.length;
+const completed = () => visible.filter((i) => valid(answers[i])).length;
+const allDone = () => completed() === visible.length;
+const firstOpen = () => visible.find((i) => !valid(answers[i])) ?? visible[0];
+for (const item of document.querySelectorAll(".practice-item")) {
+  const choices = item.querySelectorAll("button");
+  const feedback = item.querySelector('[role="status"]');
+  for (const button of choices) {
+    button.addEventListener("click", () => {
+      for (const choice of choices) choice.setAttribute("aria-pressed", String(choice === button));
+      const correct = button.dataset.correct === "1";
+      feedback.textContent =
+        (correct ? t("Correct. ", "Верно. ") : t("Try again. ", "Попробуйте ещё раз. ")) +
+        feedback.dataset.explanation;
+    });
+  }
+}
 function el(tag, text, cls = "") {
   const node = document.createElement(tag);
   node.textContent = text;
@@ -33,18 +49,19 @@ function say(id, text = "") {
 function progress(currentOnly = false) {
   const n = completed();
   get("completed").textContent =
-    t("Completed ", "Заполнено ") + n + t(" of ", " из ") + cases.length;
+    t("Completed ", "Заполнено ") + n + t(" of ", " из ") + visible.length;
   get("download").textContent =
-    n === cases.length
+    n === visible.length
       ? t("Download answers", "Скачать ответы")
       : t("Save draft", "Сохранить черновик");
   get("next").textContent = allDone()
     ? t("Download answers", "Скачать ответы")
-    : index + 1 < cases.length
+    : index < visible[visible.length - 1]
       ? t("Next", "Дальше")
       : t("First incomplete case", "К пропущенным");
   get("prev").disabled = previous() < 0;
-  const update = (b, i) => {
+  const update = (b, slot) => {
+    const i = visible[slot];
     const done = !!valid(answers[i]);
     b.classList.toggle("done", done);
     b.setAttribute(
@@ -56,7 +73,8 @@ function progress(currentOnly = false) {
     if (i === index) b.setAttribute("aria-current", "step");
     else b.removeAttribute("aria-current");
   };
-  if (currentOnly) update(get("rail").children[index], index);
+  const slot = visible.indexOf(index);
+  if (currentOnly) update(get("rail").children[slot], slot);
   else Array.from(get("rail").children).forEach(update);
 }
 function edit() {
@@ -100,9 +118,7 @@ function show(i, focus = true) {
   say("problem");
   say("notice");
   get("where").replaceChildren(
-    document.createTextNode(
-      t("Case ", "Задание ") + (i + 1) + t(" of ", " из ") + cases.length + "  ·  ",
-    ),
+    document.createTextNode(t("Case ", "Задание № ") + (i + 1) + "  ·  "),
     el("code", c.field),
   );
   get("task").textContent = c.instruction;
@@ -140,7 +156,7 @@ function show(i, focus = true) {
   syncMode();
   progress();
   const rail = get("rail"),
-    button = rail.children[index];
+    button = rail.children[visible.indexOf(index)];
   const top = button.getBoundingClientRect().top - rail.getBoundingClientRect().top;
   if (top < 0 || top + button.offsetHeight > rail.clientHeight) rail.scrollTop += top - 6;
   if (focus) {
@@ -183,8 +199,7 @@ function next() {
     get("docs").querySelector("input").focus();
     return;
   }
-  const nextOpen = answers.findIndex((r, i) => i > index && !valid(r));
-  show(nextOpen >= 0 ? nextOpen : answers.findIndex((r) => !valid(r)));
+  show(visible.find((i) => i > index && !valid(answers[i])) ?? firstOpen());
 }
 for (const radio of modes)
   radio.addEventListener("change", () => {
@@ -222,7 +237,8 @@ get("note").addEventListener("input", () => {
 });
 get("prev").addEventListener("click", () => show(previous()));
 get("next").addEventListener("click", next);
-cases.forEach((c, i) => {
+get("rail").classList.toggle("short", visible.length <= 4);
+visible.forEach((i) => {
   const b = el("button", String(i + 1));
   b.type = "button";
   b.addEventListener("click", () => show(i));
@@ -231,10 +247,15 @@ cases.forEach((c, i) => {
 function save() {
   const done = allDone();
   const data = { version: 1, dataset_sha256: digest, complete: done, responses: answers };
+  if (parentHash) data.parent_review_sha256 = parentHash;
   const link = document.createElement("a");
   link.download =
-    "evidence-" + (done ? "review" : "draft") + "-" + digest.slice(0, 8) +
-    (retained ? "-recheck" : "") + ".json";
+    "evidence-" +
+    (done ? "review" : "draft") +
+    "-" +
+    digest.slice(0, 8) +
+    (parentHash ? "-recheck-" + parentHash.slice(0, 8) : "") +
+    ".json";
   link.href = URL.createObjectURL(
     new Blob([JSON.stringify(data, null, 2) + "\n"], { type: "application/json" }),
   );
@@ -251,6 +272,7 @@ function readAnswers(data) {
     !data ||
     data.version !== 1 ||
     data.dataset_sha256 !== digest ||
+    data.parent_review_sha256 !== parentHash ||
     !Array.isArray(data.responses) ||
     data.responses.length !== cases.length
   ) {
@@ -266,6 +288,8 @@ function readAnswers(data) {
     "Некорректный файл ответов. Текущие записи сохранены в этой вкладке.",
   );
   const rows = data.responses.map((r, i) => {
+    // A follow-up always carries over the original entries from the form itself.
+    if (retained?.[i]) return retained[i];
     if (
       !r ||
       r.number !== i + 1 ||
@@ -323,8 +347,7 @@ get("upload").addEventListener("change", async (e) => {
       return;
     answers = rows;
     dirty = false;
-    const i = answers.findIndex((r) => !valid(r));
-    show(i < 0 ? 0 : i, false);
+    show(firstOpen(), false);
     say("saveState", t("Answers loaded from file", "Ответы загружены из файла"));
   } catch (error) {
     say("notice", error.message);
@@ -337,4 +360,4 @@ window.addEventListener("beforeunload", (e) => {
   }
 });
 get("digest").textContent = digest;
-show(Math.max(0, answers.findIndex((r) => !valid(r))), false);
+show(firstOpen(), false);

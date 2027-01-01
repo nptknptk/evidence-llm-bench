@@ -218,6 +218,11 @@ def main(argv=None):
         "--review-answers", type=Path, help="Check a completed review JSON without approving cases"
     )
     validate.add_argument(
+        "--review-parent",
+        type=Path,
+        help="Verify a follow-up against the exact earlier JSON used to create its form",
+    )
+    validate.add_argument(
         "--review-followup",
         type=Path,
         help="With --review-answers, write new private HTML retaining only undisputed responses",
@@ -304,11 +309,15 @@ def main(argv=None):
             prompts, budget = prepare_prompts(args, cases)
             if args.review_followup and not args.review_answers:
                 raise ValueError("--review-followup requires --review-answers")
+            if args.review_parent and not args.review_answers:
+                raise ValueError("--review-parent requires --review-answers")
             review_path = args.review_sheet or args.review_form or args.review_followup
             if review_path:
                 sources = [args.dataset]
                 if args.review_answers:
                     sources.append(args.review_answers)
+                if args.review_parent:
+                    sources.append(args.review_parent)
                 check_output(review_path, sources)
             print(
                 json.dumps(
@@ -322,6 +331,7 @@ def main(argv=None):
                         form=args.review_form,
                         language=args.html_lang,
                         answers=args.review_answers,
+                        parent=args.review_parent,
                         followup=args.review_followup,
                     ),
                     indent=2,

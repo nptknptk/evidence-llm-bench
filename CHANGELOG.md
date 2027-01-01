@@ -20,7 +20,10 @@
   Check returned JSON against the same dataset without changing approvals.
   The new industrial draft remains unapproved.
 - Prepare a private follow-up form for the original reviewer. Preserve
-  their undisputed responses and reopen only the cases needing discussion.
+  their undisputed responses and show only open cases with original numbers.
+  Use `--review-parent` to verify the previous file and carried responses.
+- Offer optional practice with three independent examples in both languages.
+  Practice does not affect the saved responses or progress.
 - Optionally check the prompt and reserved output against a local chat
   tokenizer before starting inference.
 - Resume live runs from per-attempt SQLite checkpoints.

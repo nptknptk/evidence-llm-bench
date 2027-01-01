@@ -165,7 +165,9 @@ python -m evidence_bench validate --allow-drafts \
 ```
 
 Give the reviewer only the form. It contains the source documents and
-requires JavaScript but no server. Select supporting paragraphs, enter the
+requires JavaScript but no server. The optional warm-up explains three
+unrelated examples. Practice answers stay out of the review file.
+Select supporting paragraphs, enter the
 requested value or mark it absent. Flag unclear tasks with a comment.
 Save a draft JSON before closing the tab and use **Load answers** to
 continue. Once complete, download the answers and return them privately.
@@ -195,13 +197,28 @@ python -m evidence_bench validate --allow-drafts \
   --review-followup reports/recheck.html
 ```
 
-The form keeps the reviewer's undisputed entries, leaves the others blank
-and opens at the first one to revisit. It does not show the earlier disputed
-values, comments or proposed gold answers. **Next** skips completed cases.
-The new download ends in `-recheck.json` and contains the full review.
-Check it with `--review-answers` against the same dataset. If every entry
-matches and there are no comments, validation succeeds with
-`followup_created: false` and creates no file.
+The form shows only the open cases, with their original numbers and blank
+fields. The progress counter covers just these cases. Earlier disputed
+values, comments and proposed gold answers stay out of the form. The full
+download includes all undisputed responses unchanged. To resume, load a
+draft saved from the same round.
+
+The suffix `-recheck-<8 hex digits>.json` uses the start of the previous
+file's SHA-256. Keep that file. To verify the link and check every carried
+response, pass the previous file as `--review-parent` alongside the new one.
+
+```bash
+python -m evidence_bench validate --allow-drafts \
+  --dataset examples/industrial.draft.json \
+  --review-answers reports/new-review.json \
+  --review-parent reports/returned-review.json
+```
+
+Look for `review.parent_verified: true`. Without the parent file, the
+command checks the new responses alone. The hash identifies the exact
+file, including whitespace. Older reviews without a parent hash still work
+with `--review-answers` alone. If a requested follow-up has no open cases,
+validation returns `followup_created: false` and creates no file.
 
 See [examples/synthetic.json](examples/synthetic.json). Twelve fictional examples in English and Russian cover deadlines, revised terms, absence, distractors, multiple documents and embedded prompt injection. No production data is included. This small set is suitable for smoke tests. It cannot establish model superiority.
 

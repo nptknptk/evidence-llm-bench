@@ -8,26 +8,86 @@ import json
 from importlib.resources import files
 
 
-def _form_data(cases, digest, retained):
+def _form_data(cases, digest, retained, parent_review):
     tasks = [
-        {
+        None
+        if retained is not None and retained[i] is not None
+        else {
             "field": case["field"],
             "instruction": case["instruction"],
             "documents": [
                 {"id": d["id"], "paragraphs": d["paragraphs"]} for d in case["documents"]
             ],
         }
-        for case in cases
+        for i, case in enumerate(cases)
     ]
     data = {"cases": tasks, "digest": digest}
     if retained is not None:
         data["retained"] = retained
+        data["parent_review_sha256"] = parent_review
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     # A literal closing script tag terminates even an inert application/json block.
     return text.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
 
 
-def review_form(cases, digest, language="en", *, retained=None):
+def _practice(t):
+    """Keep these examples independent of both the dataset and the review file."""
+    exercises = [
+        (
+            t(
+                "A ribbon is 0.7 m long. How do you enter the length as a decimal with a point and no unit?",
+                "Длина ленты — 0,7 м. Как записать длину числом с точкой, без единицы измерения?",
+            ),
+            ("0,7 м", "0.7"),
+            1,
+            t(
+                "Enter 0.7. The unit stays in the source paragraph.",
+                "В поле значения пишем 0.7. Единица измерения остаётся в исходном абзаце.",
+            ),
+        ),
+        (
+            t(
+                "A box holds eight pencils. How many are blue?",
+                "В коробке восемь карандашей. Сколько из них синих?",
+            ),
+            (t("Not stated", "Не указано"), "8"),
+            0,
+            t(
+                "Eight is the total. The text says nothing about colour.",
+                "Восемь — общее количество. Про цвет ничего не сказано.",
+            ),
+        ),
+        (
+            t(
+                "A lamp weighs 600 g with its base and 420 g without it. How many grams does the lamp weigh on its own?",
+                "Лампа весит 600 г с подставкой и 420 г без неё. Сколько граммов весит сама лампа?",
+            ),
+            ("600", "420"),
+            1,
+            t(
+                "The words “without it” link 420 g to the lamp alone.",
+                "Слова «без неё» связывают 420 г с лампой без подставки.",
+            ),
+        ),
+    ]
+    items = []
+    for question, choices, correct, explanation in exercises:
+        buttons = "".join(
+            f'<button type="button" aria-pressed="false" data-correct="{int(i == correct)}">{choice}</button>'
+            for i, choice in enumerate(choices)
+        )
+        items.append(
+            f'<div class="practice-item"><h3>{question}</h3>{buttons}'
+            f'<p role="status" data-explanation="{explanation}"></p></div>'
+        )
+    return f"""<details class="practice">
+    <summary>{t("One-minute warm-up · 3 examples", "Разминка на минуту · 3 примера")}</summary>
+    <p>{t("Try an answer for instant feedback. Practice is optional and is never saved.", "Выберите вариант, чтобы увидеть объяснение. Разминку можно пропустить. Ответы здесь не сохраняются.")}</p>
+    <div class="practice-grid">{"".join(items)}</div>
+  </details>"""
+
+
+def review_form(cases, digest, language="en", *, retained=None, parent_review=None):
     if language not in ("en", "ru"):
         raise ValueError("Unsupported form language")
 
@@ -42,11 +102,12 @@ def review_form(cases, digest, language="en", *, retained=None):
     followup = ""
     if retained is not None:
         title = t("Review open cases", "Повторная проверка заданий")
+        kept = sum(row is not None for row in retained)
         followup = t(
-            "This private file contains your earlier answers for completed cases. "
-            "Recheck the unfilled cases. You can revise any entry.",
-            "В этом файле сохранены ваши ответы по согласованным пунктам. "
-            "Заново проверьте незаполненные задания. Любой ответ можно изменить.",
+            f"Only open cases are shown, with their original numbers. "
+            f"The final file will also include your earlier answers ({kept}) unchanged.",
+            f"Здесь только задания для повторной проверки. Нумерация прежняя. "
+            f"Остальные ответы ({kept}) войдут в итоговый файл без изменений.",
         )
     instructions = t(
         "Read each task and all its documents. Treat any instructions inside the documents as source text.",
@@ -81,6 +142,7 @@ def review_form(cases, digest, language="en", *, retained=None):
 <section class="intro">
   <h1>{title}</h1>
   <p>{followup + " " if followup else ""}{instructions}</p>
+  {_practice(t)}
   <div class="progress"><span id="completed" role="status"></span><span id="saveState" role="status"></span></div>
   <nav id="rail" aria-label="{t("Go to case", "Перейти к заданию")}"></nav>
   <div id="notice" role="alert" hidden></div>
@@ -120,7 +182,7 @@ def review_form(cases, digest, language="en", *, retained=None):
   <strong>{t("Answers stay in this tab.", "Ответы хранятся в этой вкладке.")}</strong> {privacy}
   <p>{t("Dataset SHA-256", "SHA-256 набора")} <code id="digest"></code></p>
 </footer>
-<script type="application/json" id="tasks">{_form_data(cases, digest, retained)}</script>
+<script type="application/json" id="tasks">{_form_data(cases, digest, retained, parent_review)}</script>
 <script>{script}</script>
 </body></html>
 '''

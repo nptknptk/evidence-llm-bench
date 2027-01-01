@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections import Counter
 
 from .core import PROMPT_VERSION, normalize, prompt_digest
@@ -96,8 +97,13 @@ def _review_reasons(case, row, number):
     return reasons
 
 
-def _checked_responses(cases, digest, raw):
+def _checked_responses(cases, digest, raw, *, parent_raw=None):
     data = parse_json_strict(raw.decode("utf-8-sig"))
+    parent = None
+    if isinstance(data, dict) and "parent_review_sha256" in data:
+        parent = data.pop("parent_review_sha256")
+        if not isinstance(parent, str) or not re.fullmatch("[0-9a-f]{64}", parent):
+            raise ValueError("Invalid parent review hash")
     if (
         not isinstance(data, dict)
         or set(data) != {"version", "dataset_sha256", "complete", "responses"}
@@ -123,6 +129,19 @@ def _checked_responses(cases, digest, raw):
         "reason_counts": dict(counts),
         "discussion": discussion,
     }
+    if parent is not None:
+        summary["parent_verified"] = False
+    if parent_raw is not None:
+        if parent != hashlib.sha256(parent_raw).hexdigest():
+            raise ValueError("Follow-up does not match the supplied parent review")
+        previous, originals = _checked_responses(cases, digest, parent_raw)
+        open_numbers = {entry["number"] for entry in previous["discussion"]}
+        if not open_numbers:
+            raise ValueError("The parent review had no cases to revisit")
+        for original, row in zip(originals, rows):
+            if row["number"] not in open_numbers and row != original:
+                raise ValueError(f"Carried response changed for case {row['number']}")
+        summary["parent_verified"] = True
     return summary, rows
 
 
@@ -143,14 +162,22 @@ def validation_summary(
     form=None,
     language="en",
     answers=None,
+    parent=None,
     followup=None,
 ):
     path = sheet or form
     review = retained = None
     if followup is not None and answers is None:
         raise ValueError("A follow-up requires a completed review")
+    if parent is not None and answers is None:
+        raise ValueError("A parent review requires a completed follow-up")
     if answers is not None:
-        review, rows = _checked_responses(cases, digest, answers.read_bytes())
+        review, rows = _checked_responses(
+            cases,
+            digest,
+            answers.read_bytes(),
+            parent_raw=parent.read_bytes() if parent is not None else None,
+        )
         if followup is not None and review["discussion"]:
             path = followup
             disputed = {item["number"] for item in review["discussion"]}
@@ -164,7 +191,13 @@ def validation_summary(
         text = (
             worksheet(cases, digest)
             if sheet
-            else review_form(cases, digest, language, retained=retained)
+            else review_form(
+                cases,
+                digest,
+                language,
+                retained=retained,
+                parent_review=review["response_file_sha256"] if retained is not None else None,
+            )
         )
         atomic_write(path, text)
     pending = sum(not c["approved"] for c in cases)
