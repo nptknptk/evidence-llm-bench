@@ -56,6 +56,23 @@ class ResourceTests(TestCase):
         self.assertEqual(rows[1]["resources"]["cpu_mean_percent"], 0)
         self.assertIsNone(summarize_resources([{}]))
 
+    def test_fractional_cpu_intervals_are_stable_across_runtimes(self):
+        def measurement(seconds, usage):
+            return {
+                "resources": {
+                    "rss_peak_bytes": None,
+                    "cpu_observed_seconds": seconds,
+                    "cpu_mean_percent": usage,
+                }
+            }
+
+        # Ten 100 ms observations must yield a full second even on Python 3.10.
+        summary = summarize_resources([measurement(0.1, 50)] * 10)
+        self.assertEqual(summary["cpu_observed_seconds"], 1.0)
+        self.assertEqual(summary["cpu_mean_percent"], 50.0)
+        summary = summarize_resources([measurement(1, 0.1)] * 10)
+        self.assertEqual(summary["cpu_mean_percent"], 0.1)
+
     def test_no_matching_times_or_naive_clock(self):
         with self.assertRaisesRegex(ValueError, "overlap"):
             join_resources([attempt(8, 500)], self.csv)

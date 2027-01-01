@@ -45,9 +45,11 @@ def main():
                         key = (p.pid, p.create_time())
                         reused = key in known
                         obj = known.get(key, p)
-                        active[key] = obj
                         rss.append(obj.memory_info().rss)
                         value = obj.cpu_percent(None)
+                        # A failed sample cannot start the next CPU interval.
+                        # Prime the counter again after any gap before using it.
+                        active[key] = obj
                         if reused:
                             cpu.append(value)
                         else:
@@ -62,7 +64,7 @@ def main():
                         dt.datetime.now(dt.timezone.utc).isoformat(),
                         len(procs),
                         sum(rss) if len(rss) == len(procs) else "",
-                        sum(cpu) if complete and len(cpu) == len(procs) else "",
+                        math.fsum(cpu) if complete and len(cpu) == len(procs) else "",
                         complete,
                     ]
                 )

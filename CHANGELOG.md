@@ -26,6 +26,8 @@
   including new names that refer to the same file on the destination volume.
 - Aggregate token usage with sample counts. Join optional process monitoring
   CSVs to request intervals. See the dedicated local Ollama example.
+- Restart CPU sampling after a missing observation and use consistent
+  floating-point summation across supported Python versions.
 - Export offline HTML in English or Russian without embedding answers.
   Source archives now include the examples and local measurement tools.
 

@@ -91,8 +91,10 @@ def summarize_resources(rows):
         return None
     peaks = [s["rss_peak_bytes"] for s in measurements if s["rss_peak_bytes"] is not None]
     cpu = [s for s in measurements if s["cpu_mean_percent"] is not None]
-    duration = sum(s["cpu_observed_seconds"] for s in cpu)
-    weighted = sum(s["cpu_observed_seconds"] * s["cpu_mean_percent"] for s in cpu)
+    # Built-in float summation differs between supported Python versions.
+    # Keep a replay of the same CSV and attempts comparable across runtimes.
+    duration = math.fsum(s["cpu_observed_seconds"] for s in cpu)
+    weighted = math.fsum(s["cpu_observed_seconds"] * s["cpu_mean_percent"] for s in cpu)
     return {
         "requests_with_rss": len(peaks),
         "rss_peak_bytes": max(peaks, default=None),
