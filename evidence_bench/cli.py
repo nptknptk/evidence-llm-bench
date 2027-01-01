@@ -207,9 +207,17 @@ def main(argv=None):
     validate.add_argument(
         "--allow-drafts", action="store_true", help="Check explicitly unapproved cases too"
     )
-    validate.add_argument(
+    review = validate.add_mutually_exclusive_group()
+    review.add_argument(
         "--review-sheet", type=Path, help="New Markdown file with source documents, without gold"
     )
+    review.add_argument(
+        "--review-form", type=Path, help="New offline HTML form for independent human review"
+    )
+    review.add_argument(
+        "--review-answers", type=Path, help="Check a completed review JSON without approving cases"
+    )
+    validate.add_argument("--html-lang", choices=("en", "ru"), default="en", help="Form language")
     for name, description in (
         ("run", "Query a chat-completions server"),
         ("score", "Score recorded JSONL predictions"),
@@ -289,12 +297,21 @@ def main(argv=None):
         if args.command == "validate":
             cases, digest = load_dataset(args.dataset, allow_drafts=args.allow_drafts)
             prompts, budget = prepare_prompts(args, cases)
-            if args.review_sheet:
-                check_output(args.review_sheet, [args.dataset])
+            review_path = args.review_sheet or args.review_form
+            if review_path:
+                check_output(review_path, [args.dataset])
             print(
                 json.dumps(
                     validation_summary(
-                        cases, digest, prompts, budget, args.review_sheet, args.prompt_version
+                        cases,
+                        digest,
+                        prompts,
+                        budget,
+                        args.review_sheet,
+                        args.prompt_version,
+                        form=args.review_form,
+                        language=args.html_lang,
+                        answers=args.review_answers,
                     ),
                     indent=2,
                 )

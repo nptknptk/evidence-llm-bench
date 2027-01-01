@@ -42,10 +42,12 @@ and enough verbatim evidence to identify the field. Include negative
 cases, revisions and plausible distractors where relevant.
 
 1. Run `validate --allow-drafts` and resolve all structural failures.
-2. Generate a new `--review-sheet`. Have a human reviewer independently
-   record the answer and locations before seeing the proposed gold.
-3. Match the dataset hash and compare the results. Resolve ambiguity in
-   instructions, units, dates and evidence. Re-review changed cases.
+2. Generate a new `--review-sheet` or offline `--review-form`. Have a human
+   reviewer record the answer and locations before seeing the proposed gold.
+3. Match the dataset hash and compare results. For a completed HTML form,
+   use `--review-answers` with the returned JSON. Check exact quotation
+   boundaries yourself. Resolve ambiguity in instructions, units, dates
+   and evidence. Re-review changed cases.
 4. Only then mark the reviewed cases approved. Describe the review in the
    pull request without posting private notes or personal data.
 

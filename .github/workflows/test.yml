@@ -36,3 +36,6 @@ jobs:
             --output report.json --html report.html
           python -c "import json; assert json.load(open('report.json'))['summary'][0]['accuracy'] == 7/12"
           test -s report.html
+          evidence-bench validate --allow-drafts --dataset "$GITHUB_WORKSPACE/unpacked/examples/industrial.draft.json" \
+            --review-form review.html --html-lang ru
+          test -s review.html

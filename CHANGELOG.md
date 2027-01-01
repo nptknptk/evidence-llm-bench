@@ -16,7 +16,8 @@
 
 ### Workflow
 
-- Validate annotations offline and export an independent review sheet.
+- Export a blind Markdown worksheet or a fillable offline HTML form.
+  Check returned JSON against the same dataset without changing approvals.
   The new industrial draft remains unapproved.
 - Optionally check the prompt and reserved output against a local chat
   tokenizer before starting inference.

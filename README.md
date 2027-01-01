@@ -155,6 +155,35 @@ reveal the intended result. Use a new path for each worksheet. Keep the
 worksheet private and compare the completed independent extraction against
 the draft with the same SHA-256 before approving cases.
 
+For a fillable alternative, generate a standalone browser form. Add
+`--html-lang ru` for Russian controls. The original task text stays unchanged.
+
+```bash
+python -m evidence_bench validate --allow-drafts \
+  --dataset examples/industrial.draft.json \
+  --review-form reports/review.html
+```
+
+Give the reviewer only the form. It contains the source documents and
+requires JavaScript but no server. Select supporting paragraphs, enter the
+requested value or mark it absent. Flag unclear tasks with a comment.
+Save a draft JSON before closing the tab and use **Load answers** to
+continue. Once complete, download the answers and return them privately.
+Use the returned filename in the command below.
+
+```bash
+python -m evidence_bench validate --allow-drafts \
+  --dataset examples/industrial.draft.json \
+  --review-answers reports/returned-review.json
+```
+
+`review.discussion` lists one-based case numbers and reasons to check.
+The comparison covers presence, normalized value and the set of cited
+paragraphs. Check exact quote boundaries and reviewer comments separately.
+An incomplete form or a different dataset hash fails validation.
+Matching hashes bind the review to the dataset bytes. They do not authenticate
+the reviewer. No command changes the dataset or grants approval.
+
 See [examples/synthetic.json](examples/synthetic.json). Twelve fictional examples in English and Russian cover deadlines, revised terms, absence, distractors, multiple documents and embedded prompt injection. No production data is included. This small set is suitable for smoke tests. It cannot establish model superiority.
 
 Each case has a unique ID, field, extraction instruction, ordered paragraphs with stable document IDs, explicit approval and a gold answer. Paragraph indices start at zero.

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-from .core import PROMPT_VERSION, prompt_digest
-from .files import atomic_write
+import hashlib
+from collections import Counter
+
+from .core import PROMPT_VERSION, normalize, prompt_digest
+from .files import atomic_write, parse_json_strict
+from .review_form import review_form
 
 
 def _literal(text):
@@ -37,15 +41,112 @@ def worksheet(cases, digest):
     return "\n\n".join(blocks) + "\n"
 
 
-def validation_summary(cases, digest, prompts, budget, sheet=None, version=PROMPT_VERSION):
-    if sheet is not None:
-        if sheet.exists():
+def _review_reasons(case, row, number):
+    """Compare paragraph choices only. A person still checks the exact quotation boundaries."""
+    invalid = ValueError(f"Invalid response or paragraph reference for case {number}")
+    if (
+        not isinstance(row, dict)
+        or set(row) != {"number", "status", "value", "evidence", "note"}
+        or type(row["number"]) is not int
+        or row["number"] != number
+    ):
+        raise invalid
+    status, value, refs, note = row["status"], row["value"], row["evidence"], row["note"]
+    if (
+        status not in ("present", "absent", "unclear")
+        or not isinstance(value, str)
+        or not isinstance(note, str)
+        or not isinstance(refs, list)
+        or (status == "present" and (not normalize(value) or not refs))
+        or (status != "present" and (value or refs))
+        or (status == "unclear" and not normalize(note))
+    ):
+        raise invalid
+    docs = {d["id"]: len(d["paragraphs"]) for d in case["documents"]}
+    selected = set()
+    for ref in refs:
+        if not isinstance(ref, dict) or set(ref) != {"document_id", "paragraph"}:
+            raise invalid
+        doc, index = ref["document_id"], ref["paragraph"]
+        if (
+            not isinstance(doc, str)
+            or doc not in docs
+            or type(index) is not int
+            or not 0 <= index < docs[doc]
+            or (doc, index) in selected
+        ):
+            raise invalid
+        selected.add((doc, index))
+    if status == "unclear":
+        return ["reviewer_requests_changes"]
+    gold = case["gold"]
+    reasons = []
+    if (status == "present") != gold["found"]:
+        reasons.append("presence_differs")
+    elif status == "present":
+        if normalize(value) != normalize(gold["value"]):
+            reasons.append("value_differs")
+        required = {(q["document_id"], q["paragraph"]) for q in gold["quotes"]}
+        if required - selected:
+            reasons.append("missing_paragraph")
+        if selected - required:
+            reasons.append("extra_paragraph")
+    if normalize(note):
+        reasons.append("reviewer_comment")
+    return reasons
+
+
+def reconcile(cases, digest, raw):
+    data = parse_json_strict(raw.decode("utf-8-sig"))
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"version", "dataset_sha256", "complete", "responses"}
+        or type(data["version"]) is not int
+        or data["version"] != 1
+        or data["dataset_sha256"] != digest
+    ):
+        raise ValueError("Expected review form version 1 for the same dataset SHA-256")
+    rows = data["responses"]
+    if data["complete"] is not True or not isinstance(rows, list) or len(rows) != len(cases):
+        raise ValueError("Expected a complete review with one response per case")
+    discussion = []
+    counts = Counter()
+    for i, (case, row) in enumerate(zip(cases, rows), 1):
+        reasons = _review_reasons(case, row, i)
+        if reasons:
+            counts.update(reasons)
+            discussion.append({"number": i, "reasons": reasons})
+    return {
+        "response_file_sha256": hashlib.sha256(raw).hexdigest(),
+        "checked": ["presence", "normalized_value", "paragraph_references"],
+        "requires_discussion": len(discussion),
+        "reason_counts": dict(counts),
+        "discussion": discussion,
+    }
+
+
+def validation_summary(
+    cases,
+    digest,
+    prompts,
+    budget,
+    sheet=None,
+    version=PROMPT_VERSION,
+    *,
+    form=None,
+    language="en",
+    answers=None,
+):
+    path = sheet or form
+    if path is not None:
+        if path.exists():
             raise ValueError(
                 "Review sheet already exists. Choose a new path to preserve annotations"
             )
-        atomic_write(sheet, worksheet(cases, digest))
+        text = worksheet(cases, digest) if sheet else review_form(cases, digest, language)
+        atomic_write(path, text)
     pending = sum(not c["approved"] for c in cases)
-    return {
+    result = {
         "dataset_sha256": digest,
         "case_count": len(cases),
         "document_count": sum(len(c["documents"]) for c in cases),
@@ -56,3 +157,6 @@ def validation_summary(cases, digest, prompts, budget, sheet=None, version=PROMP
         "ready_to_run": pending == 0,
         "max_prompt_chars": max(sum(len(m["content"]) for m in msgs) for msgs in prompts.values()),
     }
+    if answers is not None:
+        result["review"] = reconcile(cases, digest, answers.read_bytes())
+    return result

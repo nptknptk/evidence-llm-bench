@@ -1,0 +1,332 @@
+"use strict";
+const t = (en, ru) => (document.documentElement.lang === "ru" ? ru : en);
+const { cases, digest } = JSON.parse(document.getElementById("tasks").textContent);
+const get = (id) => document.getElementById(id);
+const modes = Array.from(document.querySelectorAll('input[name="mode"]'));
+const fresh = (_, i) => ({ number: i + 1, status: "", value: "", evidence: [], note: "" });
+let answers = cases.map(fresh),
+  index = 0,
+  dirty = false;
+const active = () => answers[index];
+const openNote = t("Comment", "Замечание");
+const valid = (r) =>
+  (r.status === "present" && r.value.trim() && r.evidence.length > 0) ||
+  r.status === "absent" ||
+  (r.status === "unclear" && r.note.trim().length > 0);
+const completed = () => answers.filter(valid).length;
+const allDone = () => completed() === cases.length;
+function el(tag, text, cls = "") {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+function say(id, text = "") {
+  get(id).textContent = text;
+  get(id).hidden = !text;
+}
+function progress(currentOnly = false) {
+  const n = completed();
+  get("completed").textContent =
+    t("Completed ", "Заполнено ") + n + t(" of ", " из ") + cases.length;
+  get("download").textContent =
+    n === cases.length
+      ? t("Download answers", "Скачать ответы")
+      : t("Save draft", "Сохранить черновик");
+  get("next").textContent = allDone()
+    ? t("Download answers", "Скачать ответы")
+    : index + 1 < cases.length
+      ? t("Next", "Дальше")
+      : t("First incomplete case", "К пропущенным");
+  get("prev").disabled = index === 0;
+  const update = (b, i) => {
+    const done = !!valid(answers[i]);
+    b.classList.toggle("done", done);
+    b.setAttribute(
+      "aria-label",
+      t("Case ", "Задание ") +
+        (i + 1) +
+        (done ? t(", complete", ", заполнено") : t(", incomplete", ", не заполнено")),
+    );
+    if (i === index) b.setAttribute("aria-current", "step");
+    else b.removeAttribute("aria-current");
+  };
+  if (currentOnly) update(get("rail").children[index], index);
+  else Array.from(get("rail").children).forEach(update);
+}
+function edit() {
+  dirty = true;
+  say("saveState", t("Unsaved changes", "Есть несохранённые изменения"));
+  say("notice");
+  say("problem");
+  progress(true);
+}
+function syncMode() {
+  const r = active();
+  modes.forEach((b) => (b.checked = b.value === r.status));
+  const allow = !r.status || r.status === "present";
+  get("present").hidden = !allow;
+  get("selectHint").hidden = !allow;
+  get("value").value = r.value;
+  get("note").value = r.note;
+  get("note").required = r.status === "unclear";
+  get("noteLabel").replaceChildren(
+    document.createTextNode(
+      r.status === "unclear" ? t("What needs revision?", "Что нужно исправить?") : openNote + " ",
+    ),
+  );
+  if (r.status !== "unclear") get("noteLabel").append(el("small", t("optional", "по желанию")));
+  get("docs")
+    .querySelectorAll("input")
+    .forEach((check) => {
+      check.disabled = !allow;
+      check.checked = r.evidence.some(
+        (x) => x.document_id === check.dataset.doc && x.paragraph === Number(check.dataset.para),
+      );
+    });
+  const selected = r.evidence.map((q) => q.document_id + " [" + q.paragraph + "]");
+  get("chosen").textContent = selected.length
+    ? t("Selected · ", "Выбрано — ") + selected.join(", ")
+    : t("No evidence selected yet.", "Подтверждающие абзацы пока не выбраны.");
+}
+function show(i, focus = true) {
+  index = i;
+  const c = cases[index];
+  say("problem");
+  say("notice");
+  get("where").replaceChildren(
+    document.createTextNode(
+      t("Case ", "Задание ") + (i + 1) + t(" of ", " из ") + cases.length + "  ·  ",
+    ),
+    el("code", c.field),
+  );
+  get("task").textContent = c.instruction;
+  get("docs").replaceChildren();
+  for (const doc of c.documents) {
+    const box = el("div", "", "document"),
+      h = el("h3", t("Document ", "Документ "));
+    h.append(el("code", doc.id));
+    box.append(h);
+    doc.paragraphs.forEach((text, p) => {
+      const label = el("label", "", "quote");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.dataset.doc = doc.id;
+      check.dataset.para = String(p);
+      check.setAttribute("aria-label", doc.id + " [" + p + "] " + text);
+      const para = el("span", text);
+      para.dir = "auto";
+      label.append(check, el("code", "[" + p + "]"), para);
+      check.addEventListener("change", () => {
+        const r = active();
+        if (check.checked) {
+          r.status = "present";
+          r.evidence.push({ document_id: doc.id, paragraph: p });
+        } else {
+          r.evidence = r.evidence.filter((x) => x.document_id !== doc.id || x.paragraph !== p);
+        }
+        syncMode();
+        edit();
+      });
+      box.append(label);
+    });
+    get("docs").append(box);
+  }
+  syncMode();
+  progress();
+  const rail = get("rail"),
+    button = rail.children[index];
+  const top = button.getBoundingClientRect().top - rail.getBoundingClientRect().top;
+  if (top < 0 || top + button.offsetHeight > rail.clientHeight) rail.scrollTop += top - 6;
+  if (focus) {
+    get("task").focus({ preventScroll: true });
+    get("where").scrollIntoView({ block: "start" });
+  }
+}
+function next() {
+  if (allDone()) return save();
+  const r = active();
+  if (!r.status) {
+    say(
+      "problem",
+      t(
+        "Choose an answer or skip to another numbered case.",
+        "Выберите вариант ответа. Чтобы пропустить задание, нажмите другой номер.",
+      ),
+    );
+    modes[0].focus();
+    return;
+  }
+  if (r.status === "unclear" && !r.note.trim()) {
+    say("problem", t("Describe what needs clarification.", "Уточните, что вызывает сомнение."));
+    get("note").focus();
+    return;
+  }
+  if (r.status === "present" && !r.value.trim()) {
+    say(
+      "problem",
+      t("Enter a value in the requested format.", "Введите значение в формате из задания."),
+    );
+    get("value").focus();
+    return;
+  }
+  if (r.status === "present" && r.evidence.length === 0) {
+    say(
+      "problem",
+      t("Select at least one supporting paragraph.", "Отметьте хотя бы один подтверждающий абзац."),
+    );
+    get("docs").querySelector("input").focus();
+    return;
+  }
+  show(index + 1 < cases.length ? index + 1 : answers.findIndex((r) => !valid(r)));
+}
+for (const radio of modes)
+  radio.addEventListener("change", () => {
+    const r = active(),
+      status = radio.value;
+    if (status !== "present" && (r.value || r.evidence.length)) {
+      if (
+        !confirm(
+          t(
+            "Clear the value and selected paragraphs for this case? Any comment will remain.",
+            "Очистить значение и выбранные абзацы этого задания? Замечание сохранится.",
+          ),
+        )
+      ) {
+        syncMode();
+        return;
+      }
+      r.value = "";
+      r.evidence = [];
+    }
+    r.status = status;
+    syncMode();
+    edit();
+  });
+get("value").addEventListener("input", () => {
+  const r = active();
+  r.value = get("value").value;
+  r.status = "present";
+  modes[0].checked = true;
+  edit();
+});
+get("note").addEventListener("input", () => {
+  active().note = get("note").value;
+  edit();
+});
+get("prev").addEventListener("click", () => show(index - 1));
+get("next").addEventListener("click", next);
+cases.forEach((c, i) => {
+  const b = el("button", String(i + 1));
+  b.type = "button";
+  b.addEventListener("click", () => show(i));
+  get("rail").append(b);
+});
+function save() {
+  const done = allDone();
+  const data = { version: 1, dataset_sha256: digest, complete: done, responses: answers };
+  const link = document.createElement("a");
+  link.download = "evidence-" + (done ? "review" : "draft") + "-" + digest.slice(0, 8) + ".json";
+  link.href = URL.createObjectURL(
+    new Blob([JSON.stringify(data, null, 2) + "\n"], { type: "application/json" }),
+  );
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  dirty = false;
+  say("saveState", t("Check the file in your downloads folder", "Проверьте файл в папке загрузок"));
+  say("notice");
+}
+function readAnswers(data) {
+  if (
+    !data ||
+    data.version !== 1 ||
+    data.dataset_sha256 !== digest ||
+    !Array.isArray(data.responses) ||
+    data.responses.length !== cases.length
+  ) {
+    throw new Error(
+      t(
+        "Select a JSON file saved from this version of the review form.",
+        "Выберите JSON, сохранённый из этой версии листа.",
+      ),
+    );
+  }
+  const problem = t(
+    "Invalid answer file. Your entries in this tab are unchanged.",
+    "Некорректный файл ответов. Текущие записи сохранены в этой вкладке.",
+  );
+  const rows = data.responses.map((r, i) => {
+    if (
+      !r ||
+      r.number !== i + 1 ||
+      !["", "present", "absent", "unclear"].includes(r.status) ||
+      typeof r.note !== "string" ||
+      typeof r.value !== "string" ||
+      /[\r\n]/.test(r.value) ||
+      !Array.isArray(r.evidence) ||
+      (r.status !== "present" && (r.value !== "" || r.evidence.length))
+    )
+      throw new Error(problem);
+    const used = new Set();
+    const evidence = r.evidence.map((q) => {
+      const doc = q && cases[i].documents.find((d) => d.id === q.document_id);
+      if (
+        !doc ||
+        !Number.isInteger(q.paragraph) ||
+        q.paragraph < 0 ||
+        q.paragraph >= doc.paragraphs.length
+      )
+        throw new Error(problem);
+      const key = JSON.stringify([doc.id, q.paragraph]);
+      if (used.has(key)) throw new Error(problem);
+      used.add(key);
+      return { document_id: doc.id, paragraph: q.paragraph };
+    });
+    return { number: i + 1, status: r.status, value: r.value, evidence, note: r.note };
+  });
+  if (data.complete !== rows.every(valid)) throw new Error(problem);
+  return rows;
+}
+get("download").addEventListener("click", save);
+get("open").addEventListener("click", () => get("upload").click());
+get("upload").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      throw new Error(t("Cannot read this JSON file.", "Не удалось прочитать файл JSON."));
+    }
+    const rows = readAnswers(data);
+    if (
+      dirty &&
+      !confirm(
+        t(
+          "Replace unsaved entries with the answers in this file?",
+          "Заменить текущие несохранённые ответы данными из файла?",
+        ),
+      )
+    )
+      return;
+    answers = rows;
+    dirty = false;
+    const i = answers.findIndex((r) => !valid(r));
+    show(i < 0 ? 0 : i, false);
+    say("saveState", t("Answers loaded from file", "Ответы загружены из файла"));
+  } catch (error) {
+    say("notice", error.message);
+  }
+});
+window.addEventListener("beforeunload", (e) => {
+  if (dirty) {
+    e.preventDefault();
+    e.returnValue = true;
+  }
+});
+get("digest").textContent = digest;
+show(0, false);

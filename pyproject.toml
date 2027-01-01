@@ -31,7 +31,7 @@ tokens = ["transformers>=5,<6", "jinja2>=3.1"]
 monitor = ["psutil>=5.9"]
 
 [tool.setuptools.package-data]
-evidence_bench = ["report.css"]
+evidence_bench = ["report.css", "review.css", "review.js"]
 
 [tool.ruff]
 line-length = 100
