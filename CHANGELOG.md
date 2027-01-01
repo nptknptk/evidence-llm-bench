@@ -11,6 +11,10 @@
   signs in integer ranges.
 - Measure evidence precision on distinct citations. Report schema problems,
   invalid quote locations, incomplete evidence and server length stops.
+- Separate correct absences, unsupported values and failed responses in
+  offline HTML. Filter cases with unsupported values across all attempts.
+- Show per-attempt citation precision and flag quotes without a reference
+  span, including extra context in otherwise correct answers.
 - Re-score compatible saved live reports with `compare`. Check the dataset
   and prompts, model IDs, repeat grid, request limits and original decisions.
 
@@ -24,6 +28,8 @@
   Use `--review-parent` to verify the previous file and carried responses.
 - Offer optional practice with three independent examples in both languages.
   Practice does not affect the saved responses or progress.
+- Offer a manual comma-to-point edit when the task mentions a decimal
+  point. Preserve the reviewer's original input until they choose the edit.
 - Optionally check the prompt and reserved output against a local chat
   tokenizer before starting inference.
 - Resume live runs from per-attempt SQLite checkpoints.
@@ -31,8 +37,12 @@
   including new names that refer to the same file on the destination volume.
 - Aggregate token usage with sample counts. Join optional process monitoring
   CSVs to request intervals. See the dedicated local Ollama example.
+- Run the local Ollama helper on an approved `--dataset`. Reject drafts
+  before server access and keep the bundled date rules out of custom runs.
 - Restart CPU sampling after a missing observation and use consistent
   floating-point summation across supported Python versions.
+- Reject resource alignment if a sample would count toward two requests
+  in one run. Saved responses can still be scored without the CSV.
 - Export offline HTML in English or Russian without embedding answers.
   Source archives now include the examples and local measurement tools.
 

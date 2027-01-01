@@ -50,11 +50,24 @@ class ResourceTests(TestCase):
         self.assertEqual(summary["rss_peak_bytes"], 900)
 
     def test_single_sample_has_no_cpu_and_zero_is_measured(self):
-        rows = [attempt(1, 500), attempt(1, 1500)]
+        rows = [attempt(4, 500), attempt(1, 1500)]
         join_resources(rows, self.csv)
         self.assertIsNone(rows[0]["resources"]["cpu_mean_percent"])
         self.assertEqual(rows[1]["resources"]["cpu_mean_percent"], 0)
         self.assertIsNone(summarize_resources([{}]))
+
+    def test_detects_reused_observation_before_attaching_any_resources(self):
+        # A sample exactly at 2 s also falls inside the first request.
+        rows = [attempt(2, 1000), attempt(6, 500), attempt(1, 1000.001)]
+        with self.assertRaisesRegex(ValueError, "multiple requests"):
+            join_resources(rows, self.csv)
+        self.assertTrue(all("resources" not in row for row in rows))
+
+    def test_clock_overlap_without_a_shared_observation_is_unambiguous(self):
+        rows = [attempt(3, 1500), attempt(1, 2006), attempt(3, 1)]
+        join_resources(rows, self.csv)
+        self.assertEqual([r["resources"]["samples"] for r in rows], [1, 2, 0])
+        self.assertEqual([r["resources"]["rss_peak_bytes"] for r in rows], [700, 900, None])
 
     def test_fractional_cpu_intervals_are_stable_across_runtimes(self):
         def measurement(seconds, usage):

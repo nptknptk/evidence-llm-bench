@@ -32,6 +32,19 @@ Open `reports/scripted.html`. The **handwritten predictions** exercise
 the scorer. Expect 7 strict passes and 1 schema error in 12 attempts.
 These figures are a software check. No inference takes place.
 
+The HTML section **When the field is absent** separates correct absences,
+unsupported values and response errors. All three count toward its attempt
+total. Use **Unsupported values** to find cases where at least one valid
+response supplied a value for an absent field. A quote may appear word for
+word in the source yet refer to another field.
+
+Use **Quotes without a reference span** to inspect citations even in
+passing answers. For example, a response may cite a measurement and an
+additional paragraph about the document's history. Both quotes are found
+(2/2), one distinct quote supports the measurement (1/2), and the only
+required span is covered (1/1). Valid extra context can lower citation
+precision while the strict answer still passes.
+
 | Command | Use it to |
 |---|---|
 | [`validate`](#dataset-format) | Check annotations or prepare a blind review sheet |
@@ -43,6 +56,9 @@ These figures are a software check. No inference takes place.
 
 For a dedicated local Ollama server, see the [reproducible comparison example](docs/local-ollama.md).
 It warms and measures installed models one at a time and records setup details.
+Pass `--dataset` to this helper for a reviewed local file. The helper
+rejects unapproved cases and stores answers privately. The bundled
+example's date allowances apply only when the option is omitted.
 
 Start your OpenAI-compatible inference server first (for example a local model runner). Replace the model IDs with the IDs exposed by the server.
 
@@ -167,6 +183,9 @@ python -m evidence_bench validate --allow-drafts \
 Give the reviewer only the form. It contains the source documents and
 requires JavaScript but no server. The optional warm-up explains three
 unrelated examples. Practice answers stay out of the review file.
+For instructions mentioning a decimal point in English or Russian, the
+form can offer to replace a decimal comma. Only a click changes the value.
+The source text, selected paragraphs and scoring rules stay unchanged.
 Select supporting paragraphs, enter the
 requested value or mark it absent. Flag unclear tasks with a comment.
 Save a draft JSON before closing the tab and use **Load answers** to
@@ -338,6 +357,12 @@ to its elapsed end. RSS is the largest observed sum across the server process
 tree within that window. CPU is time-weighted over complete sample intervals
 entirely inside a request. Missing measurements stay null. The report lists
 sample coverage and CSV hashes.
+
+Request starts use UTC and elapsed times use a monotonic clock. If clock
+drift puts one sample inside two requests in the same report, `compare`
+rejects the ambiguous alignment. An overlap with no shared sample is fine.
+To recover the scores without running the models again, repeat `compare`
+without the `--resources` options.
 
 RSS can count shared pages more than once. Sampling may miss short peaks.
 CPU can exceed 100% across cores. Neither number measures GPU residency,

@@ -69,6 +69,55 @@ class ReportTests(TestCase):
         self.assertNotIn("PRIVATE-", html)
         self.assertIn("With format rules", html)
 
+    def test_absence_breakdown_excludes_other_mismatches_and_keeps_errors(self):
+        self.assertEqual(self.invoke(), 0)
+        report = json.loads(self.output.read_text())
+        before = json.dumps(report)
+        html = render_html(report)
+        self.assertIn("When the field is absent", html)
+        self.assertIn('data-filter="unsupported"', html)
+        table = html.split("When the field is absent</h2>")[1].split("</table>")[0]
+        self.assertEqual(re.findall(r"<td [^>]+>(\d+)</td>", table), ["3", "1", "1", "1"])
+        flagged = re.findall(r'<details class="[^"]*unsupported[^"]*">(.+?)</details>', html)
+        self.assertEqual(len(flagged), 1)
+        self.assertIn("en-warranty-absent", flagged[0])
+        self.assertNotIn("ru-payment-absent", flagged[0])
+        self.assertNotIn("en-two-sources", flagged[0])
+        self.assertEqual(json.dumps(report), before)
+        self.assertIn("Лишние значения", render_html(report, "ru"))
+
+    def test_absence_filter_is_hidden_for_present_only_datasets(self):
+        self.assertEqual(self.invoke(), 0)
+        report = json.loads(self.output.read_text())
+        report["rows"] = [r for r in report["rows"] if r["expected_found"]]
+        html = render_html(report)
+        self.assertNotIn("When the field is absent", html)
+        self.assertNotIn('data-filter="unsupported"', html)
+
+    def test_correct_answer_can_include_extra_context_and_repeated_quotes(self):
+        prediction = DATA.with_name("scripted_predictions.jsonl")
+        lines = prediction.read_text().splitlines()
+        answer = json.loads(lines[0])
+        quotes = answer["answer"]["quotes"]
+        quotes.append(quotes[0].copy())
+        text = json.loads(DATA.read_text())["cases"][0]["documents"][0]["paragraphs"][0]
+        quotes.append({"document_id": "notice", "paragraph": 0, "text": text})
+        source = self.root / "context.jsonl"
+        source.write_text("\n".join([json.dumps(answer), *lines[1:]]) + "\n")
+        self.args[self.args.index("--predictions") + 1] = str(source)
+        self.assertEqual(self.invoke(), 0)
+        report = json.loads(self.output.read_text())
+        html = render_html(report)
+        self.assertIn('data-filter="unmatched"', html)
+        case = html.split("<details ")[1].split("</details>")[0]
+        self.assertIn("en-deadline-offset", case)
+        self.assertIn('class="all unmatched"', case)
+        self.assertIn('<td data-label="Quotes found">3/3</td>', case)
+        self.assertIn('<td data-label="Supporting">1/2</td>', case)
+        self.assertIn('<td data-label="Coverage">1/1</td>', case)
+        self.assertNotIn(text, html)
+        self.assertIn("Цитаты без эталонного фрагмента", render_html(report, "ru"))
+
     @patch("evidence_bench.cli.call_model")
     def test_distinct_outputs_required_before_inference(self, call):
         with redirect_stderr(io.StringIO()):

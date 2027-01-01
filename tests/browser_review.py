@@ -34,6 +34,69 @@ def save(page, selector, target):
     return download.value.suggested_filename
 
 
+def check_separator(page, root):
+    source = root / "numbers.json"
+    text = "The ribbon is 7,5 cm long."
+    tasks = [
+        "Return the length in centimetres with a decimal point.",
+        "Введите длину в сантиметрах с десятичной точкой.",
+        "Copy the value exactly as printed.",
+    ]
+    cases = [
+        {
+            "id": f"length-{i}",
+            "field": "length",
+            "instruction": task,
+            "approved": False,
+            "documents": [{"id": "label", "paragraphs": [text]}],
+            "gold": {
+                "found": True,
+                "value": "7,5" if i == 2 else "7.5",
+                "quotes": [{"document_id": "label", "paragraph": 0, "text": text}],
+            },
+        }
+        for i, task in enumerate(tasks)
+    ]
+    source.write_text(json.dumps({"schema_version": 1, "cases": cases}), encoding="utf-8")
+    form, draft = root / "number-form.html", root / "numbers-draft.json"
+    validate(source, "--review-form", form, "--html-lang", "ru")
+    page.goto(form.as_uri())
+    value, button = page.locator("#value"), page.locator("#usePoint")
+    expect(button).to_be_hidden()
+    value.fill("7,5")
+    page.locator("#docs input").check()
+    expect(button).to_be_visible()
+    save(page, "#download", draft)
+    assert json.loads(draft.read_bytes())["responses"][0]["value"] == "7,5"
+    page.reload()
+    page.locator("#upload").set_input_files(draft)
+    expect(page.locator("#rail [aria-current]")).to_have_text("2")
+    page.locator("#prev").click()
+    expect(button).to_be_visible()
+    button.press("Enter")
+    expect(button).to_be_hidden()
+    expect(value).to_have_value("7.5")
+    expect(page.locator("#docs input")).to_be_checked()
+    expect(page.locator(".quote span")).to_have_text(text)
+    page.locator("#next").click()
+    for other in ("7,5 cm", "7,5,0", "7.5", "1..3"):
+        value.fill(other)
+        expect(button).to_be_hidden()
+    value.fill("-0,50")
+    button.click()
+    expect(value).to_have_value("-0.50")
+    page.locator("#rail button").last.click()
+    value.fill("7,5")
+    expect(button).to_be_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    save(page, "#download", draft)
+    assert [r["value"] for r in json.loads(draft.read_bytes())["responses"]] == [
+        "7.5",
+        "-0.50",
+        "7,5",
+    ]
+
+
 def exercise(page, root):
     source, first, followup = root / "cases.json", root / "first.html", root / "again.html"
     parent, draft, final = root / "parent.json", root / "draft.json", root / "final.json"
@@ -111,6 +174,7 @@ if __name__ == "__main__":
             "request", lambda req: errors.append(req.url) if req.url.startswith("http") else None
         )
         exercise(page, Path(tmp).resolve())
+        check_separator(page, Path(tmp).resolve())
         browser.close()
         assert not errors, errors
         print("Offline review, practice, draft restoration and verified follow-up passed.")

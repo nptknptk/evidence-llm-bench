@@ -8,6 +8,7 @@ import io
 import math
 from bisect import bisect_left
 from datetime import datetime, timedelta
+from itertools import pairwise
 
 _COLUMNS = ["utc", "process_count", "rss_bytes_sum", "cpu_percent_sum", "complete"]
 
@@ -55,15 +56,26 @@ def join_resources(rows, path):
         times, memory, cpu = _samples(raw)
     except csv.Error as exc:
         raise ValueError("Invalid resource CSV") from exc
-    matched = 0
+    windows = []
     for row in rows:
         start = _time(row["started_utc"])
         try:
             end = start + timedelta(milliseconds=row["elapsed_ms"])
         except OverflowError as exc:
             raise ValueError("Invalid request interval") from exc
-        first, stop = bisect_left(times, start), bisect_left(times, end)
-        matched += stop - first
+        windows.append((row, bisect_left(times, start), bisect_left(times, end)))
+
+    # Runs are sequential, but UTC starts and monotonic durations can drift.
+    # Reject only ambiguous observations, not unsampled overlaps between clocks.
+    sampled = sorted((first, stop) for _, first, stop in windows if first < stop)
+    if not sampled:
+        raise ValueError("No resource samples overlap the report. Check clock and CSV order")
+    if any(stop > following for (_, stop), (following, _) in pairwise(sampled)):
+        raise ValueError(
+            "A resource sample matches multiple requests. Check timestamps or replay without --resources"
+        )
+
+    for row, first, stop in windows:
         rss = [value for value in memory[first:stop] if value is not None]
         # CPU at i measures the interval (i-1, i]. Exclude intervals crossing
         # a request boundary, even if the second observation is inside it.
@@ -80,8 +92,6 @@ def join_resources(rows, path):
             "cpu_observed_seconds": duration,
             "cpu_mean_percent": weighted / duration if duration else None,
         }
-    if not matched:
-        raise ValueError("No resource samples overlap the report. Check clock and CSV order")
     return hashlib.sha256(raw).hexdigest()
 
 

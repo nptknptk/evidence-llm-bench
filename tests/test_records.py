@@ -134,6 +134,23 @@ class ReplayTests(TestCase):
         self.assertIn("Peak RSS", html.read_text())
         self.assertEqual(self.replay("--resources", csv, "--resources", csv), 2)
 
+    def test_ambiguous_resource_sample_does_not_prevent_score_only_replay(self):
+        for i, row in enumerate(self.original["rows"]):
+            row["started_utc"] = f"2030-01-01T00:00:{i:02d}+00:00"
+        self.original["rows"][0]["elapsed_ms"] = 1001
+        self.source.write_text(json.dumps(self.original))
+        csv = self.root / "sample.csv"
+        csv.write_text(
+            "utc,process_count,rss_bytes_sum,cpu_percent_sum,complete\n"
+            "2030-01-01T00:00:01Z,1,100,,False\n"
+        )
+        self.assertEqual(self.replay("--resources", csv), 2)
+        self.assertFalse(self.out.exists())
+        self.assertEqual(self.replay(), 0)
+        rows = json.loads(self.out.read_text())["rows"]
+        self.assertEqual(len(rows), len(self.original["rows"]))
+        self.assertTrue(all("resources" not in row for row in rows))
+
     def test_answers_only_by_request(self):
         self.assertEqual(self.replay("--include-answers"), 0)
         result = json.loads(self.out.read_text())

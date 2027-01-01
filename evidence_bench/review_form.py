@@ -164,6 +164,10 @@ def review_form(cases, digest, language="en", *, retained=None, parent_review=No
     <div id="present">
       <label for="value">{t("Value", "Значение")}</label>
       <input id="value" type="text" autocomplete="off" spellcheck="false" aria-describedby="hint">
+      <div id="separator" hidden>
+        <p id="separatorHint" role="status">{t("The task mentions a decimal point. Check the comma in your value. The source text stays unchanged.", "В задании упомянута десятичная точка. Проверьте запятую в значении. Цитата останется без изменений.")}</p>
+        <button id="usePoint" type="button">{t("Replace the comma with a point", "Заменить запятую точкой")}</button>
+      </div>
       <small id="hint">{t("Enter the value in the requested format. Select the supporting text with the checkboxes.", "Введите значение в нужном формате. Цитаты укажите галочками в документах.")}</small>
       <details class="example">
         <summary>{t("Example with units", "Пример с единицами измерения")}</summary>

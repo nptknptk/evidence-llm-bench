@@ -64,6 +64,15 @@ def _status(row):
     return "format" if row["equivalent_decision"] == "correct" else "fail"
 
 
+def _absence_counts(rows):
+    """Keep invalid responses in the denominator, separate from unsupported values."""
+    counts = defaultdict(Counter)
+    for row in rows:
+        if not row["expected_found"]:
+            counts[row["model"]][row["decision"]] += 1
+    return counts
+
+
 def _table(headers, rows, label):
     head = "".join(f'<th scope="col">{cell}</th>' for cell in headers)
     body = []
@@ -278,9 +287,45 @@ def render_html(report: dict, language: str = "en") -> str:
             + "</small></p>"
         )
     page.append("</section>")
+    absence = _absence_counts(report["rows"])
+    if absence:
+        title = t("When the field is absent", "Когда значения нет в документах")
+        page.append(f"<section><h2>{title}</h2>")
+        rows = []
+        for s in models:
+            c = absence[s["model"]]
+            rows.append([escape(s["model"]), sum(c.values()), c["absent"], c["wrong"], c["error"]])
+        page.append(
+            _table(
+                [
+                    model,
+                    t("Attempts", "Попыток"),
+                    t("Correct absence", "Верно указано отсутствие"),
+                    t("Unsupported value", "Лишнее значение"),
+                    t("Response error", "Ошибка ответа"),
+                ],
+                rows,
+                title,
+            )
+        )
+        page.append(
+            "<p><small>"
+            + t(
+                "Only attempts where the reference says the field is absent. A literal quote "
+                "can still describe a different field. Response errors include invalid schema "
+                "and failed requests.",
+                "Здесь учтены только задания, где по эталону нет значения. Даже дословная цитата "
+                "может относиться к другому полю. Ошибки ответа включают нарушения схемы и "
+                "сбои запросов.",
+            )
+            + "</small></p></section>"
+        )
     by_case = defaultdict(lambda: defaultdict(list))
+    unmatched = set()
     for row in report["rows"]:
         by_case[row["case_id"]][row["model"]].append(row)
+        if row.get("quote_unique", 0) > row.get("quote_supporting", 0):
+            unmatched.add(row["case_id"])
     buttons = {
         "all": t("All", "Все"),
         "issues": t("Strict failures", "Все расхождения"),
@@ -288,6 +333,12 @@ def render_html(report: dict, language: str = "en") -> str:
     }
     if not enabled:
         del buttons["unresolved"]
+    if absence:
+        buttons["unsupported"] = t("Unsupported values", "Лишние значения")
+    if unmatched:
+        buttons["unmatched"] = t(
+            "Quotes without a reference span", "Цитаты без эталонного фрагмента"
+        )
     page.append(
         f'<section><div class="heading"><h2>{t("Cases", "По заданиям")}</h2><div class="filters">'
     )
@@ -297,8 +348,13 @@ def render_html(report: dict, language: str = "en") -> str:
     page.append(
         "</div></div><p><small>"
         + t(
-            "Expand a case to inspect individual attempts. Repeated attempts use the same documents.",
-            "Раскройте задание, чтобы увидеть каждую попытку. При повторах документы одни и те же.",
+            "Expand a case to inspect each attempt on the same documents. Quotes found counts "
+            "all citations at their stated locations. Supporting counts distinct citations with "
+            "a reference span. Extra context can reduce precision even on a strict pass.",
+            "Раскройте задание, чтобы сравнить попытки на одних документах. В графе «Найдены» "
+            "учитываются все цитаты по указанным адресам, в графе «Подтверждают» — разные цитаты "
+            "с эталонным фрагментом. Дополнительный контекст может снижать точность цитирования "
+            "даже при верном ответе.",
         )
         + "</small></p>"
     )
@@ -309,6 +365,8 @@ def render_html(report: dict, language: str = "en") -> str:
     )
     for cid, batches in by_case.items():
         badges, details, flags = [], [], {"all"}
+        if cid in unmatched:
+            flags.add("unmatched")
         for s in models:
             name = escape(s["model"])
             batch = sorted(batches[s["model"]], key=lambda r: r["repeat"])
@@ -317,6 +375,8 @@ def render_html(report: dict, language: str = "en") -> str:
                 flags.add("issues")
             if counts["fail"] or counts["error"]:
                 flags.add("unresolved")
+            if any(not r["expected_found"] and r["decision"] == "wrong" for r in batch):
+                flags.add("unsupported")
             marker = "".join(
                 f'<b class="{k}">{label} · {counts[k]}</b>'
                 for k, label in labels.items()
@@ -338,6 +398,9 @@ def render_html(report: dict, language: str = "en") -> str:
                     if row["quote_total"]
                     else unavailable
                 )
+                supporting = unavailable
+                if row.get("quote_unique"):
+                    supporting = f"{row['quote_supporting']}/{row['quote_unique']}"
                 covered = (
                     f"{row['evidence_covered']}/{row['evidence_total']}"
                     if row["evidence_total"]
@@ -348,6 +411,7 @@ def render_html(report: dict, language: str = "en") -> str:
                         name,
                         row["repeat"] + 1,
                         valid,
+                        supporting,
                         covered,
                         seconds(row["elapsed_ms"]),
                         f'<span class="{_status(row)}">{explanation}</span>',
@@ -357,7 +421,8 @@ def render_html(report: dict, language: str = "en") -> str:
             [
                 model,
                 t("Attempt", "Попытка"),
-                t("Quotes", "Цитаты"),
+                t("Quotes found", "Найдены"),
+                t("Supporting", "Подтверждают"),
                 t("Coverage", "Покрытие"),
                 t("Time", "Время"),
                 t("Outcome", "Итог"),

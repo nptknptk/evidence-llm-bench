@@ -84,6 +84,16 @@ function edit() {
   say("problem");
   progress(true);
 }
+function checkSeparator() {
+  // Use only the visible task and the reviewer's input. Never infer a value from a source.
+  const mentionsPoint = /с\s+десятичной\s+точкой|\bdecimal\s+point\b/iu.test(
+    cases[index].instruction,
+  );
+  const decimal = /^[+−-]?[0-9]+,[0-9]+$/u.test(active().value.trim());
+  const suggest = mentionsPoint && decimal;
+  get("separator").hidden = !suggest;
+  get("value").setAttribute("aria-describedby", suggest ? "hint separatorHint" : "hint");
+}
 function syncMode() {
   const r = active();
   modes.forEach((b) => (b.checked = b.value === r.status));
@@ -91,6 +101,7 @@ function syncMode() {
   get("present").hidden = !allow;
   get("selectHint").hidden = !allow;
   get("value").value = r.value;
+  checkSeparator();
   get("note").value = r.note;
   get("note").required = r.status === "unclear";
   get("noteLabel").replaceChildren(
@@ -229,7 +240,14 @@ get("value").addEventListener("input", () => {
   r.value = get("value").value;
   r.status = "present";
   modes[0].checked = true;
+  checkSeparator();
   edit();
+});
+get("usePoint").addEventListener("click", () => {
+  const input = get("value");
+  input.value = input.value.replace(",", ".");
+  input.dispatchEvent(new Event("input"));
+  input.focus();
 });
 get("note").addEventListener("input", () => {
   active().note = get("note").value;

@@ -1,4 +1,4 @@
-"""Measure installed models on the bundled synthetic cases using a dedicated idle Ollama server."""
+"""Measure installed models on an approved dataset using a dedicated idle Ollama server."""
 
 from __future__ import annotations
 
@@ -12,9 +12,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from evidence_bench import __version__
+from evidence_bench.budget import prepare_prompts
 from evidence_bench.cli import NoRedirect, utc_now
 from evidence_bench.cli import main as bench
-from evidence_bench.core import PROMPT_VERSIONS, load_dataset
+from evidence_bench.core import PROMPT_VERSIONS, load_dataset, prompt_digest
 from evidence_bench.files import atomic_write, parse_json_strict
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -122,7 +123,10 @@ def _run_cli(arguments):
 
 def suite(args):
     server = LocalServer(args.port)
-    _, dataset_hash = load_dataset(DATA)
+    dataset = args.dataset or DATA
+    cases, dataset_hash = load_dataset(dataset)
+    prompts, _ = prepare_prompts(args, cases)
+    prompts_hash = prompt_digest(prompts)
     available = {m["name"]: m for m in server.api("tags")["models"]}
     backend = server.api("version")["version"]
     if len(set(args.model)) != len(args.model):
@@ -130,6 +134,8 @@ def suite(args):
     for name in args.model:
         if name not in available:
             raise ValueError(f"Local model is not installed: {name}")
+        if available[name].get("remote_host") or available[name].get("remote_model"):
+            raise ValueError(f"Expected a local model, found a remote model: {name}")
     server.idle()
     if args.check:
         print(
@@ -137,6 +143,9 @@ def suite(args):
                 {
                     "ollama_version": backend,
                     "dataset_sha256": dataset_hash,
+                    "case_count": len(cases),
+                    "prompt_version": args.prompt_version,
+                    "prompts_sha256": prompts_hash,
                     "models": {m: available[m]["digest"] for m in args.model},
                 },
                 indent=2,
@@ -145,7 +154,10 @@ def suite(args):
         return
     out = args.output_dir
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
-    common = ["--dataset", DATA, "--datetime-field", "deadline", "--datetime-field", "срок подачи"]
+    common = ["--dataset", dataset]
+    if args.dataset is None:
+        # The example's field-specific allowances do not generalize to other datasets.
+        common.extend(["--datetime-field", "deadline", "--datetime-field", "срок подачи"])
     compare = [
         "compare",
         *common,
@@ -157,14 +169,20 @@ def suite(args):
         args.html_lang,
     ]
     for i, name in enumerate(args.model, 1):
+        if load_dataset(dataset)[1] != dataset_hash:
+            raise ValueError("Dataset changed before measurement")
         report = out / f"run-{i}.json"
         csv = out / f"run-{i}.csv"
         with sampling(args.server_pid, csv):
             with server.warmed(available[name]) as (setup, warm):
                 time.sleep(5)
+                if load_dataset(dataset)[1] != dataset_hash:
+                    raise ValueError("Dataset changed during warm-up")
                 meta = {
                     "benchmark_version": __version__,
                     "dataset_sha256": dataset_hash,
+                    "prompt_version": args.prompt_version,
+                    "prompts_sha256": prompts_hash,
                     "model": setup,
                     "hardware": args.hardware,
                     "ollama_version": backend,
@@ -202,12 +220,14 @@ def suite(args):
                         args.repeats,
                         "--max-tokens",
                         args.max_tokens,
+                        "--max-chars",
+                        args.max_chars,
                     ]
                 )
                 meta["measured_end"] = utc_now()
                 if (
                     server.api("version")["version"] != backend
-                    or load_dataset(DATA)[1] != dataset_hash
+                    or load_dataset(dataset)[1] != dataset_hash
                 ):
                     raise ValueError("Server version or dataset changed during measurement")
                 atomic_write(
@@ -226,13 +246,19 @@ def main(argv=None):
         "--model", action="append", required=True, help="Exact installed ID, repeatable"
     )
     parser.add_argument(
-        "--output-dir", type=Path, help="New private directory, includes synthetic answers"
+        "--dataset",
+        type=Path,
+        help="Approved local dataset without field allowances (default: bundled example with its date rules)",
+    )
+    parser.add_argument(
+        "--output-dir", type=Path, help="New private directory, includes answers and quotations"
     )
     parser.add_argument("--hardware", help="Hardware description for the private setup records")
     parser.add_argument("--server-pid", type=int, help="Optional Ollama PID for process monitoring")
     parser.add_argument("--port", type=int, default=11434)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--max-tokens", type=int, default=2048)
+    parser.add_argument("--max-chars", type=int, default=24000, help="Per-prompt character limit")
     parser.add_argument("--html-lang", choices=("en", "ru"), default="en")
     parser.add_argument("--prompt-version", choices=PROMPT_VERSIONS, default="1")
     parser.add_argument(
@@ -241,7 +267,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.check and (not args.hardware or not args.hardware.strip() or not args.output_dir):
         parser.error("--hardware and --output-dir are required to run the suite")
-    if min(args.max_tokens, args.repeats, args.port) <= 0 or args.port > 65535:
+    if min(args.max_tokens, args.max_chars, args.repeats, args.port) <= 0 or args.port > 65535:
         parser.error("Use a valid port and positive limits")
     if args.server_pid is not None:
         try:
