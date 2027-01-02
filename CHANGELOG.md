@@ -2,6 +2,12 @@
 
 ## Unreleased · 0.2.0.dev0
 
+### Checkpoint compatibility
+
+- Resume a run when the same timeout was originally recorded as either
+  an integer or a floating-point number. Changed timeouts still fail
+  before a model request.
+
 ### Document assistant
 
 - Start in **Document** with v2. Keep **Compare** available as a separate check.

@@ -92,6 +92,29 @@ class CheckpointTests(TestCase):
             call.assert_not_called()
         self.assertFalse(self.out.exists())
 
+    def test_explicit_timeout_matches_an_implicit_checkpoint(self):
+        self.interrupt()
+        with patch("evidence_bench.cli.call_model", return_value=self.reply) as call:
+            self.assertEqual(self.invoke("--resume", "--timeout", "180.0"), 0)
+            self.assertEqual(call.call_count, 46)
+        self.assertEqual(json.loads(self.out.read_text())["config"]["restored_attempts"], 2)
+
+    def test_implicit_timeout_matches_an_explicit_checkpoint(self):
+        self.interrupt("--timeout", "180")
+        with patch("evidence_bench.cli.call_model", return_value=self.reply) as call:
+            self.assertEqual(self.invoke("--resume"), 0)
+            self.assertEqual(call.call_count, 46)
+
+    def test_resuming_never_rounds_a_fractional_timeout(self):
+        self.interrupt("--timeout", "180.125")
+        with patch("evidence_bench.cli.call_model", return_value=self.reply) as call:
+            for args in ([], ["--timeout", "180.12"], ["--timeout", "180.13"]):
+                with self.subTest(args=args):
+                    self.assertEqual(self.invoke("--resume", *args), 2)
+            call.assert_not_called()
+            self.assertEqual(self.invoke("--resume", "--timeout", "180.125"), 0)
+            self.assertEqual(call.call_count, 46)
+
     def test_missing_corrupt_or_concurrent_checkpoint(self):
         with patch("evidence_bench.cli.call_model") as call:
             self.assertEqual(self.invoke("--resume"), 2)

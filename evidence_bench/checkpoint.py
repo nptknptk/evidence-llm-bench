@@ -20,8 +20,23 @@ def _fingerprint(config, digest, include_answers):
     ).hexdigest()
 
 
-def _restore(db, fingerprint, schedule):
-    if db.execute("SELECT fingerprint FROM run").fetchall() != [(fingerprint,)]:
+def _fingerprints(config, digest, include_answers):
+    yield _fingerprint(config, digest, include_answers)
+    # Older checkpoints encode the default timeout as 180 but --timeout 180 as 180.0.
+    # Accept both spellings of the same duration, leaving all other settings intact.
+    timeout = config.get("timeout_seconds")
+    if type(timeout) is float and timeout.is_integer():
+        equivalent = int(timeout)
+    elif type(timeout) is int and float(timeout) == timeout:
+        equivalent = float(timeout)
+    else:
+        return
+    yield _fingerprint(dict(config, timeout_seconds=equivalent), digest, include_answers)
+
+
+def _restore(db, fingerprints, schedule):
+    stored = db.execute("SELECT fingerprint FROM run").fetchall()
+    if len(stored) != 1 or stored[0][0] not in fingerprints:
         raise ValueError(
             "Checkpoint does not match the dataset, version, settings or answer policy"
         )
@@ -54,7 +69,7 @@ def progress(path, resume, config, digest, include_answers, schedule):
 
     import sqlite3
 
-    fingerprint = _fingerprint(config, digest, include_answers)
+    fingerprints = tuple(_fingerprints(config, digest, include_answers))
     if resume:
         if not path.is_file():
             raise ValueError("No checkpoint to resume")
@@ -73,10 +88,10 @@ def progress(path, resume, config, digest, include_answers, schedule):
                 db.execute(
                     "CREATE TABLE attempts (ordinal INTEGER PRIMARY KEY, payload TEXT NOT NULL)"
                 )
-                db.execute("INSERT INTO run VALUES (?)", (fingerprint,))
+                db.execute("INSERT INTO run VALUES (?)", (fingerprints[0],))
                 db.commit()
                 db.execute("BEGIN IMMEDIATE")
-            rows = _restore(db, fingerprint, schedule)
+            rows = _restore(db, fingerprints, schedule)
 
             def save(index, row):
                 raw = json.dumps(row, ensure_ascii=False, allow_nan=False)
