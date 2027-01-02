@@ -118,6 +118,17 @@ The host starts one tool, `extract_document_field`. Try these arguments.
 Check for `95 EUR` with `doc1`, line 2. A missing field returns
 `not_found`. An invalid answer has no value. Verify every interpretation.
 
+**Keep the tool result visible.** A chat model can omit the line number,
+change a value or report a failed lookup as a missing field. If you build
+the host, handle these cases before asking the model for a summary.
+
+- If the call was skipped, failed or returned `isError = true`, show “Could not verify”.
+  Treat an `invalid` status and an unrecognized response the same way.
+- Only a successful `not_found` result means the extractor did not find the field.
+- For `cited`, render `value` and each quote’s `document_id`, `line` and `text`
+  directly from `structuredContent` as plain text. Check that the quote
+  supports the requested condition before relying on the value.
+
 By default the tool reads only supplied text. For a fixed snapshot append
 `"--file", "/absolute/path/to/offer.txt"` to the launch arguments. Repeat
 for additional files. The tool then accepts only `field` and optional
