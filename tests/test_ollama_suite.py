@@ -40,6 +40,17 @@ class LocalSuiteTests(OllamaTestCase):
         self.assertFalse(self.out.exists())
         self.assertFalse(any(body is not None for path, body in self.calls))
 
+    def test_no_thinking_preflight_rejects_an_incompatible_second_model(self):
+        self.metadata["scripted-b"] = {"thinking": {"values": [True]}}
+        flags = ["--model", "scripted-b", "--prompt-version", "4", "--no-thinking"]
+        self.assertEqual(self.invoke(*flags, "--check"), 2)
+        self.assertEqual(self.invoke(*flags), 2)
+        self.assertFalse(self.out.exists())
+        self.assertFalse(any(path == "/api/chat" for path, _ in self.calls))
+        self.metadata["scripted-b"]["thinking"]["values"].append(False)
+        self.assertEqual(self.invoke(*flags, "--check"), 0)
+        self.assertTrue(json.loads(self.output.getvalue())["no_thinking"])
+
     def test_explicit_dataset_keeps_its_own_fields_and_hash(self):
         source = self.out.parent / "custom.json"
         case = {

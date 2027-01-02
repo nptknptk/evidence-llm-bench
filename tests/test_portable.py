@@ -10,6 +10,27 @@ from tools.build_app import ROOT, build
 
 
 class PortableTests(TestCase):
+    def test_skill_wraps_the_same_application_and_only_the_public_guide(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            app, skill = folder / "base.pyz", folder / "skill.zip"
+            build(app)
+            build(skill, skill=True)
+            with self.assertRaises(FileExistsError):
+                build(skill, skill=True)
+            with ZipFile(skill) as package:
+                guide = "document-evidence/SKILL.md"
+                script = "document-evidence/scripts/evidence-bench.pyz"
+                self.assertEqual(package.namelist(), [guide, script])
+                self.assertEqual(package.read(guide), (ROOT / "integrations" / guide).read_bytes())
+                self.assertEqual(package.read(script), app.read_bytes())
+                package.extractall(folder)
+            for action in ("extract", "mcp"):
+                result = subprocess.check_output(
+                    [sys.executable, "-I", str(folder / script), action, "--help"], cwd=folder
+                )
+                self.assertIn(b"--prompt-version", result)
+
     def test_isolated_archive_contains_only_public_runtime_and_one_example(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)

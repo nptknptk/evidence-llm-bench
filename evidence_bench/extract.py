@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from . import __version__
+from . import __version__, selection
 from .budget import prepare_prompts, validate_prompts
 from .client import call_model
 from .core import PROMPT_VERSION, documents, normalize, prompt_digest, quote_issue, schema_issue
@@ -118,9 +118,14 @@ def _numbered(prompts):
     }
 
 
-def extract(server, name, request, *, revision=None, retry_citations=False):
+def extract(server, name, request, *, revision=None, retry_citations=False, no_thinking=False):
     case, line_map, prompts, settings = request
+    selecting = settings.prompt_version == selection.VERSION
+    if retry_citations and selecting:
+        raise ValueError("Source selection uses a single request. Omit --retry-citations for v4")
     model = server.require_local(server.inventory(), name, revision)
+    if no_thinking:
+        server.check_no_thinking(model)
     attempts = []
 
     def ask(messages, variant):
@@ -132,7 +137,12 @@ def extract(server, name, request, *, revision=None, retry_citations=False):
             settings.max_tokens,
             180,
             None,
+            **selection.request_options(settings.prompt_version, no_thinking),
         )
+        if selecting and not error:
+            answer = selection.expand_selection(case, answer, finish)
+            if answer is None:
+                error = "invalid_selection"
         result = check_extraction(answer, documents(case), line_map, error=error, finish=finish)
         attempts.append(
             {
@@ -146,7 +156,7 @@ def extract(server, name, request, *, revision=None, retry_citations=False):
         return result, answer
 
     with server.warmed(model, reuse=True):
-        result, first = ask(prompts, "original")
+        result, first = ask(prompts, "source_lines" if selecting else "original")
         if retry_citations and result["reason"] in {
             "invalid_paragraph",
             "unknown_document",
@@ -176,8 +186,23 @@ def extract(server, name, request, *, revision=None, retry_citations=False):
         "field": case["field"],
         "elapsed_ms": sum(a["elapsed_ms"] for a in attempts),
         "attempts": attempts,
+        **({"reasoning_effort": "none"} if no_thinking else {}),
         **result,
     }
+
+
+def read_documents(paths, max_chars):
+    """Read operator-selected UTF-8 files. Never interpret text as a path or URL."""
+    texts = []
+    for path in paths:
+        if not path.is_file():
+            raise ValueError("Expected a regular UTF-8 input file")
+        with path.open("rb") as stream:
+            raw = stream.read(4 * max_chars + 4)
+        if len(raw) > 4 * max_chars + 3:
+            raise ValueError("Input file exceeds the character budget. Use a smaller excerpt")
+        texts.append(raw.decode("utf-8-sig"))
+    return texts
 
 
 def extract_files(args):
@@ -185,13 +210,7 @@ def extract_files(args):
         raise ValueError("max-chars must be positive")
     if args.output:
         prepare_outputs([args.output], args.file)
-    texts = []
-    for path in args.file:
-        with path.open("rb") as stream:
-            raw = stream.read(4 * args.max_chars + 4)
-        if len(raw) > 4 * args.max_chars + 3:
-            raise ValueError("Input file exceeds the character budget. Use a smaller excerpt")
-        texts.append(raw.decode("utf-8-sig"))
+    texts = read_documents(args.file, args.max_chars)
     request = prepare_extraction(
         texts,
         args.field,
@@ -203,7 +222,11 @@ def extract_files(args):
         context_window=args.context_window,
     )
     result = extract(
-        LocalServer(args.ollama_port), args.model, request, retry_citations=args.retry_citations
+        LocalServer(args.ollama_port),
+        args.model,
+        request,
+        retry_citations=args.retry_citations,
+        no_thinking=args.no_thinking,
     )
     data = json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False)
     if args.output:

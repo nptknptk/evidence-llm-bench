@@ -2,6 +2,25 @@
 
 ## Unreleased · 0.2.0.dev0
 
+### Document assistant
+
+- Start in **Document**. Keep **Compare** available as a separate check.
+- Preselect a document model and mode with `app --model`, `--prompt-version`
+  and `--no-thinking`. Opening the app does not load the model.
+- Add `mcp` as an optional stdio integration for inline text or a fixed
+  snapshot of operator-selected UTF-8 files. Pin the model revision during a session.
+- Build a portable `document-evidence` skill with `python -m tools.build_app --skill`.
+- Add v4 to choose source lines through JSON schema. The program copies
+  selected text and rejects invalid or duplicate references. Saved v4 runs
+  with answers include the original selection for offline replay. Direct
+  modes v1–v3 and the strict scoring rules remain unchanged.
+- Request `reasoning_effort=none` with `--no-thinking` or the app checkbox.
+  Keep the request visible in the report and separate from server defaults.
+  Warn before a local run if the selected revision requires thinking.
+- Separate output limits, invalid replies and failed requests. Show median
+  request time including failures in the app and preserve the original
+  parsed-response metrics in reports.
+
 ### Local application
 
 - Start `evidence-bench app` to compare installed Ollama models on a

@@ -14,6 +14,9 @@ from tests.ollama_stub import OllamaTestCase
 
 def answer(data):
     case = json.loads(data["messages"][1]["content"])
+    if "lines" in case:
+        assert data["response_format"]["type"] == "json_schema"
+        return {"sources": [case["lines"][-1]["source"]], "value": "8500"}
     docs = case["documents"]
     if docs[0]["id"] == "doc1":
         doc = docs[-1]
@@ -32,6 +35,8 @@ def answer(data):
                 }
             ],
         }
+    if data["model"] == "scripted-a":
+        return {"malformed": True}
     return {"found": False, "value": None, "quotes": []}
 
 
@@ -62,17 +67,35 @@ def check(browser, server, path):
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
     page.goto(server.url)
+    expect(page.locator("#document")).to_be_visible()
+    expect(page.locator("#doc-version")).to_have_value("4")
+    expect(page.locator("#retry")).to_be_hidden()
+    page.select_option("#doc-model", "scripted-a")
+    page.click("#doc-refresh")
+    expect(page.locator("#doc-model")).to_have_value("scripted-a")
+    page.click("#example")
+    page.click("#extract")
+    expect(page.locator("#answer mark")).to_contain_text("8500 рублей")
+    expect(page.locator("#answer")).to_contain_text("Строка 4")
+    expect(page.locator("#lines-note")).to_be_visible()
+    layout(page, [320, 390, 768, 1366], path, "source-lines")
+    page.click("#clear")
+    page.click("#compare-tab")
     choices = page.locator("#inventory input")
     expect(choices).to_have_count(2)
     expect(page.locator("#start")).to_be_disabled()
     choices.nth(0).check()
     choices.nth(1).check()
     page.select_option("#bench-version", "2")
+    page.check("#bench-no-thinking")
     expect(page.locator("#request-count")).to_contain_text("24")
     widths = [320, 390, 768, 1366]
     layout(page, widths, path, "ready")
     page.click("#start")
     expect(page.locator("#results article")).to_have_count(2)
+    expect(page.locator("#results article").first).to_contain_text("Неверный формат 12")
+    expect(page.locator("#results article").first).to_contain_text("попробуйте v4")
+    expect(page.locator("#results article").last).not_to_contain_text("Неверный формат")
     expect(page.locator("#progress-box")).to_be_hidden()
     layout(page, widths, path, "complete")
     with page.expect_download() as downloaded:
@@ -81,6 +104,7 @@ def check(browser, server, path):
     page.locator("#results button").last.click()
     expect(page.locator("#doc-model")).to_have_value("scripted-b")
     expect(page.locator("#doc-version")).to_have_value("2")
+    expect(page.locator("#doc-no-thinking")).to_be_checked()
     page.click("#example")
     page.click("#extract")
     expect(page.locator(".value")).to_have_text("8500")
@@ -95,6 +119,7 @@ def check(browser, server, path):
     with page.expect_download() as downloaded:
         page.click("#save")
     result = json.loads(downloaded.value.path().read_bytes())
+    assert result["reasoning_effort"] == "none"
     assert result["status"] == "cited" and result["quotes"][0]["line"] == 4
     assert [a["variant"] for a in result["attempts"]] == ["original", "numbered_v1"]
     page.uncheck("#retry")
@@ -136,6 +161,45 @@ def check(browser, server, path):
     assert not errors, errors[:5]
 
 
+def check_document_defaults(browser, mock):
+    workspace = Workspace(
+        ollama_port=mock.server.server_port,
+        document_model="scripted-b",
+        document_version="2",
+        document_no_thinking=True,
+    )
+    mock.calls.clear()
+    with AppServer(workspace, lang="ru") as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            page = browser.new_page()
+            page.goto(server.url)
+            expect(page.locator("#doc-model")).to_have_value("scripted-b")
+            expect(page.locator("#doc-version")).to_have_value("2")
+            expect(page.locator("#doc-no-thinking")).to_be_checked()
+            expect(page.locator("#bench-version")).to_have_value("1")
+            expect(page.locator("#bench-no-thinking")).not_to_be_checked()
+            page.select_option("#doc-model", "scripted-a")
+            page.click("#doc-refresh")
+            expect(page.locator("#doc-refresh")).to_be_enabled()
+            expect(page.locator("#doc-model")).to_have_value("scripted-a")
+            # Never silently fall back to a different model, even if it is the only one.
+            mock.inventory[-1]["remote_host"] = "remote"
+            page.reload()
+            expect(page.locator("#notice")).to_contain_text("модель недоступна")
+            expect(page.locator("#doc-model")).to_have_value("")
+            expect(page.locator("#extract")).to_be_disabled()
+            page.select_option("#doc-model", "scripted-a")
+            expect(page.locator("#notice")).to_be_hidden()
+            page.close()
+        finally:
+            mock.inventory[-1].pop("remote_host", None)
+            server.shutdown()
+            thread.join()
+    assert not any(body for route, body in mock.calls)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--channel")
@@ -156,6 +220,7 @@ def main():
                     browser = pw.chromium.launch(channel=args.channel, headless=True)
                     try:
                         check(browser, server, args.screens)
+                        check_document_defaults(browser, mock)
                     finally:
                         browser.close()
             finally:

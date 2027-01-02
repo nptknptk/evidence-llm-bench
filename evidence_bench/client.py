@@ -18,16 +18,29 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def call_model(endpoint, model, messages, max_tokens, timeout, api_key):
-    body = json.dumps(
-        {
-            "model": model,
-            "messages": messages,
-            "temperature": 0,
-            "max_tokens": max_tokens,
-            "stream": False,
-        }
-    ).encode()
+def call_model(
+    endpoint,
+    model,
+    messages,
+    max_tokens,
+    timeout,
+    api_key,
+    *,
+    response_format=None,
+    reasoning_effort=None,
+):
+    payload = {
+        "model": model,
+        "messages": messages,
+        "temperature": 0,
+        "max_tokens": max_tokens,
+        "stream": False,
+    }
+    if response_format is not None:
+        payload["response_format"] = response_format
+    if reasoning_effort is not None:
+        payload["reasoning_effort"] = reasoning_effort
+    body = json.dumps(payload).encode()
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = "Bearer " + api_key

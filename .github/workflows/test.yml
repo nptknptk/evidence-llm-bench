@@ -39,3 +39,10 @@ jobs:
           evidence-bench validate --allow-drafts --dataset "$GITHUB_WORKSPACE/unpacked/examples/industrial.draft.json" \
             --review-form review.html --html-lang ru
           test -s review.html
+      - name: Test the optional MCP client and server over stdio
+        run: |
+          wheels=(dist/*.whl)
+          python -m pip install "${wheels[0]}[mcp]"
+          python -c "from mcp import ClientSession"
+          cd unpacked
+          python -m unittest -v tests.test_assistant

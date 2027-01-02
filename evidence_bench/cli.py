@@ -13,7 +13,7 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-from . import __version__
+from . import __version__, selection
 from .budget import prepare_prompts
 from .checkpoint import progress
 from .client import LOOPBACK, call_model, check_endpoint
@@ -71,6 +71,8 @@ def run(args, cases, digest=None, *, before_request=None, on_result=None):
     }
     if ranges:
         config["integer_range_fields"] = sorted(ranges)
+    options = selection.request_options(version, getattr(args, "no_thinking", False))
+    config.update(options)
     plan = schedule(args.model, cases, args.repeats)
     with progress(args.checkpoint, args.resume, config, digest, args.include_answers, plan) as (
         rows,
@@ -82,8 +84,19 @@ def run(args, cases, digest=None, *, before_request=None, on_result=None):
             if before_request is not None:
                 before_request()
             started = utc_now()
-            answer, error, elapsed, usage, finish = call_model(
-                endpoint, model, prompts[case["id"]], args.max_tokens, args.timeout, api_key
+            reply, error, elapsed, usage, finish = call_model(
+                endpoint,
+                model,
+                prompts[case["id"]],
+                args.max_tokens,
+                args.timeout,
+                api_key,
+                **options,
+            )
+            answer = (
+                selection.expand_selection(case, reply, finish)
+                if version == selection.VERSION
+                else reply
             )
             row = make_row(
                 case,
@@ -100,6 +113,8 @@ def run(args, cases, digest=None, *, before_request=None, on_result=None):
             row["started_utc"] = started
             if args.include_answers:
                 row["answer"] = answer
+                if version == selection.VERSION:
+                    row["selection"] = reply
             if save is not None:
                 save(len(rows), row)
             rows.append(row)
@@ -133,7 +148,7 @@ def _prompt_options(parser):
         "--prompt-version",
         choices=PROMPT_VERSIONS,
         default=PROMPT_VERSION,
-        help="1: original (default), 2: explicit output conventions, 3: also check source relevance",
+        help="1: original, 2: output conventions, 3: source relevance, 4: select source lines (JSON schema)",
     )
     parser.add_argument("--max-tokens", type=int, default=1024, help="Reserved output tokens")
     parser.add_argument("--tokenizer", type=Path, help="Local Hugging Face tokenizer directory")
@@ -141,12 +156,45 @@ def _prompt_options(parser):
     parser.add_argument("--max-chars", type=int, default=24000)
 
 
+def _thinking_option(parser):
+    parser.add_argument(
+        "--no-thinking",
+        action="store_true",
+        help="Request reasoning_effort=none from a compatible server (default: leave unchanged)",
+    )
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="evidence-bench", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subs = parser.add_subparsers(dest="command", required=True)
-    app = subs.add_parser("app", help="Open the local Ollama comparison and extraction workspace")
+    app = subs.add_parser("app", help="Open the local Ollama document and comparison workspace")
+    mcp = subs.add_parser(
+        "mcp", help="Serve a document extraction tool over stdio (optional MCP SDK)"
+    )
+    _thinking_option(mcp)
+    mcp.add_argument("--model", required=True, help="Exact locally installed Ollama model ID")
+    mcp.add_argument("--ollama-port", type=int, default=11434)
+    mcp.add_argument("--prompt-version", choices=PROMPT_VERSIONS, default=selection.VERSION)
+    mcp.add_argument(
+        "--file",
+        type=Path,
+        action="append",
+        help="Bind a UTF-8 file at startup (repeatable). The host can obtain quotes from it.",
+    )
     app.add_argument("--lang", choices=("en", "ru"), default="en")
+    app.add_argument("--model", help="Preselect an installed model in the Document tab")
+    app.add_argument(
+        "--prompt-version",
+        choices=PROMPT_VERSIONS,
+        default=selection.VERSION,
+        help="Initial Document prompt (default: 4)",
+    )
+    app.add_argument(
+        "--no-thinking",
+        action="store_true",
+        help="Initially request a response without thinking in the Document tab",
+    )
     app.add_argument("--dataset", type=Path, help="Approved benchmark (default: bundled example)")
     app.add_argument("--port", type=int, default=0, help="Loopback web port (default: automatic)")
     app.add_argument("--ollama-port", type=int, default=11434)
@@ -155,6 +203,7 @@ def main(argv=None):
     )
     extract = subs.add_parser("extract", help="Find one field with citations in local UTF-8 text")
     _prompt_options(extract)
+    _thinking_option(extract)
     extract.set_defaults(max_tokens=2048)
     extract.add_argument("--model", required=True, help="Exact locally installed Ollama model ID")
     extract.add_argument("--ollama-port", type=int, default=11434)
@@ -253,6 +302,7 @@ def main(argv=None):
         )
         if name == "run":
             _prompt_options(sub)
+            _thinking_option(sub)
             sub.add_argument("--checkpoint", type=Path, help="Local SQLite progress file (private)")
             sub.add_argument(
                 "--resume", action="store_true", help="Continue the specified checkpoint"
@@ -302,6 +352,10 @@ def main(argv=None):
             return serve(args)
         if args.command == "extract":
             return extract_files(args)
+        if args.command == "mcp":
+            from .assistant import serve_tool
+
+            return serve_tool(args)
         if args.command == "validate":
             cases, digest = load_dataset(args.dataset, allow_drafts=args.allow_drafts)
             prompts, budget = prepare_prompts(args, cases)

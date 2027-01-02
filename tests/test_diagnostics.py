@@ -62,6 +62,22 @@ class DiagnosticTests(TestCase):
         self.assertEqual(s["errors"], 2)
         self.assertEqual(s["length_stops"], 1)
         self.assertEqual(s["schema_issue_counts"], {"answer_shape": 1})
+        self.assertEqual(s["error_breakdown"], {"length": 1, "invalid": 1, "request": 0})
+
+    def test_all_request_latency_keeps_failures_and_error_groups_do_not_overlap(self):
+        case = self.cases[0]
+        rows = [
+            make_row(case, "a", 0, None, 100, "http_400"),
+            make_row(case, "a", 1, None, 200, "connection_or_timeout"),
+            make_row(case, "a", 2, None, 300, "invalid_response", None, "length"),
+            make_row(case, "a", 3, None, 400, "invalid_response"),
+            make_row(case, "a", 4, self.present, 500),
+        ]
+        summary = summarize(rows)[0]
+        self.assertEqual(summary["error_breakdown"], {"length": 1, "invalid": 1, "request": 2})
+        self.assertEqual(sum(summary["error_breakdown"].values()), summary["errors"])
+        self.assertEqual(summary["p50_ms_parsed"], 500)
+        self.assertEqual(summary["p50_ms_all"], 300)
 
 
 class AlignmentTests(TestCase):

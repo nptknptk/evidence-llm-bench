@@ -24,6 +24,11 @@ The tests use loopback mock servers. They require neither installed models
 nor access to the internet. Run `ruff check evidence_bench tests tools` and
 `ruff format --check evidence_bench tests tools` when Ruff is available.
 
+For the optional chat integration, install `python -m pip install '.[mcp]'`
+in a virtual environment and run `python -m unittest tests.test_assistant -v`.
+The SDK test launches the portable archive as a subprocess and exercises
+both inline text and bound files. It skips when the SDK is absent.
+
 For changes to the review forms, an optional browser check uses a temporary
 synthetic dataset and an offline browser context. With Playwright and
 Chromium installed, run `python tests/browser_review.py` from the repository

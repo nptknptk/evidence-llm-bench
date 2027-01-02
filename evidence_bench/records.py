@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 
+from . import selection
 from .core import PROMPT_VERSIONS, prompt, prompt_digest, score
 from .files import parse_json_strict
 from .resources import join_resources
@@ -127,6 +128,12 @@ def _live_settings(report, digest, cases):
     if recorded != actual and not (version == "1" and "prompts_sha256" not in cfg):
         raise ValueError("Source prompt hash does not match the rendered requests")
     settings = {"prompt_version": version, "prompts_sha256": actual}
+    if "reasoning_effort" in cfg:
+        if cfg["reasoning_effort"] != "none":
+            raise ValueError("Invalid source reasoning effort")
+        settings["reasoning_effort"] = "none"
+    if version == selection.VERSION and cfg.get("response_format") != selection.FORMAT:
+        raise ValueError("Source selection format does not match the recorded version")
     for key in ("repeats", "max_tokens", "max_chars"):
         if type(cfg.get(key)) is not int or cfg[key] < 1:
             raise ValueError(f"Invalid source setting: {key}")
@@ -219,7 +226,7 @@ def replay_reports(
         batch, settings = _live_settings(report, digest, cases)
         if shared is not None and shared != settings:
             raise ValueError(
-                "Reports use different prompts, repeats, limits, timeout or temperature"
+                "Reports use different prompts, repeats, limits, timeout, temperature or reasoning effort"
             )
         if set(batch).intersection(models):
             raise ValueError("A model ID occurs in multiple reports")
@@ -231,6 +238,14 @@ def replay_reports(
             if model not in batch or repeat >= settings["repeats"] or key in seen:
                 raise ValueError("Unexpected or duplicate live prediction")
             seen.add(key)
+            if settings["prompt_version"] == selection.VERSION:
+                if "selection" not in record:
+                    raise ValueError("Missing original source selection")
+                expanded = selection.expand_selection(
+                    case_map[cid], record["selection"], record.get("finish_reason")
+                )
+                if expanded != record["answer"]:
+                    raise ValueError("Saved answer does not match source selection")
             row = _replay_row(record, case_map[cid], model, repeat, fields, ranges)
             if include_answers:
                 row["answer"] = record["answer"]

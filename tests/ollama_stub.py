@@ -15,6 +15,7 @@ class OllamaTestCase(TestCase):
         self.out = Path(temp.name) / "suite"
         self.calls = []
         self.active = []
+        self.metadata = {}
         self.on_warmup = None
         self.drift = False
         self.reply = lambda data: {"found": False, "value": None, "quotes": []}
@@ -48,7 +49,9 @@ class OllamaTestCase(TestCase):
             def do_POST(self):
                 data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 owner.calls.append((self.path, data))
-                if self.path == "/api/chat":
+                if self.path == "/api/show":
+                    self.respond(owner.metadata.get(data["model"], {}))
+                elif self.path == "/api/chat":
                     if owner.on_warmup:
                         owner.on_warmup()
                     owner.active = [

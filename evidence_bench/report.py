@@ -8,6 +8,8 @@ from collections import Counter, defaultdict
 from html import escape
 from importlib.resources import files
 
+from . import selection
+
 _SCRIPT = """const filters = document.querySelectorAll('button[data-filter]');
 const items = document.querySelectorAll('details');
 for (const button of filters) button.addEventListener('click', () => {
@@ -174,6 +176,35 @@ def render_html(report: dict, language: str = "en") -> str:
 <main><section><h1>{heading}</h1>
 <p>{mode} · {t("Cases", "Заданий")} {report["case_count"]} · {t("Repeats", "Повторов")} {cfg["repeats"]} · {units} {len(report["rows"])}</p>'''
     ]
+    modes = [cfg["baseline"], cfg["candidate"]] if pairs else [cfg]
+    if any(side.get("reasoning_effort") == "none" for side in modes):
+        effort_labels = [
+            "none" if side.get("reasoning_effort") == "none" else t("default", "по умолчанию")
+            for side in modes
+        ]
+        page.append(
+            "<p>"
+            + t("Requested reasoning effort", "Запрос рассуждений")
+            + " · "
+            + " → ".join(effort_labels)
+            + "</p>"
+        )
+    if report["prompt_version"] == selection.VERSION or (
+        pairs
+        and any(
+            cfg[side]["prompt_version"] == selection.VERSION for side in ("baseline", "candidate")
+        )
+    ):
+        page.append(
+            "<p>"
+            + t(
+                "In v4 the model selects sources and the tool copies whole lines. "
+                "Check evidence coverage and precision. A matching quote alone cannot establish relevance.",
+                "В v4 модель выбирает источники, а программа копирует строки целиком. "
+                "Смотрите на полноту и точность доказательств. Совпадение текста ещё не подтверждает смысл.",
+            )
+            + "</p>"
+        )
     if pairs:
         _diff_body(page, report, t, pct, seconds)
         return _finish(page, report, t, seconds)
@@ -284,6 +315,32 @@ def render_html(report: dict, language: str = "en") -> str:
             )
             + "</small></p>"
         )
+        issues = [s for s in models if s["errors"] and s.get("error_breakdown")]
+        if issues:
+            heading = t("Response errors", "Ошибки ответа")
+            page.append(f"<h3>{heading}</h3>")
+            page.append(
+                _table(
+                    [
+                        model,
+                        t("Output limit", "Исчерпан лимит"),
+                        t("Invalid reply", "Неверный формат"),
+                        t("Failed request", "Сбой запроса"),
+                        t("p50, all attempts", "p50 всех попыток"),
+                    ],
+                    [
+                        [
+                            escape(s["model"]),
+                            s["error_breakdown"]["length"],
+                            s["error_breakdown"]["invalid"],
+                            s["error_breakdown"]["request"],
+                            seconds(s["p50_ms_all"]),
+                        ]
+                        for s in issues
+                    ],
+                    heading,
+                )
+            )
     if any(s["resources"] for s in models):
         perf = []
         for s in models:

@@ -13,8 +13,8 @@
     <div class="shell top">
       <strong class="brand"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M1 3h28v6H1zm0 9h19v6H1zm0 9h25v6H1z"/></svg>Evidence LLM Bench</strong>
       <nav aria-label="Workspace">
-        <button id="compare-tab" aria-controls="compare" aria-pressed="true" data-t="benchTab"></button>
-        <button id="document-tab" aria-controls="document" aria-pressed="false" data-t="docTab"></button>
+        <button id="document-tab" aria-controls="document" aria-pressed="true" data-t="docTab"></button>
+        <button id="compare-tab" aria-controls="compare" aria-pressed="false" data-t="benchTab"></button>
       </nav>
       <div class="tools">
         <span id="connection" role="status">Ollama</span>
@@ -24,7 +24,7 @@
   </header>
   <main class="shell">
     <div id="notice" role="alert" hidden></div>
-    <section id="compare" aria-labelledby="compare-title">
+    <section id="compare" aria-labelledby="compare-title" hidden>
       <div class="intro">
         <div><h1 id="compare-title" data-t="compare"></h1><p data-t="benchIntro"></p></div>
         <button class="secondary" id="report" hidden data-t="report"></button>
@@ -38,6 +38,7 @@
             <label><span data-t="prompt"></span><select id="bench-version"></select></label>
             <label><span data-t="repeats"></span><select id="repeats"><option>1</option><option>3</option></select></label>
           </div>
+          <label class="retry"><input type="checkbox" id="bench-no-thinking"><span data-t="noThinking"></span></label>
           <button type="button" class="primary" id="start" disabled data-t="start"></button>
           <p id="request-count" class="note"></p>
         </section>
@@ -64,7 +65,7 @@
         </div>
       </div>
     </section>
-    <section id="document" aria-labelledby="doc-title" hidden>
+    <section id="document" aria-labelledby="doc-title">
       <div class="intro">
         <div><h1 id="doc-title" data-t="docTitle"></h1><p data-t="docIntro"></p></div>
         <button type="button" id="example" class="secondary" data-t="example"></button>
@@ -73,9 +74,13 @@
       <div class="columns doc-columns">
         <form class="sheet" id="extract-form" autocomplete="off">
           <div class="fields">
-            <label><span data-t="model"></span><select id="doc-model" required></select></label>
+            <div>
+              <div class="row"><label for="doc-model" data-t="model"></label><button type="button" class="link" id="doc-refresh" data-t="refresh"></button></div>
+              <select id="doc-model" required></select>
+            </div>
             <label><span data-t="prompt"></span><select id="doc-version"></select></label>
           </div>
+          <p class="note" id="doc-empty" hidden data-t="none"></p>
           <label><span data-t="field"></span><input id="field" required data-placeholder="fieldHint" spellcheck="false"></label>
           <label><span data-t="instruction"></span><textarea rows="1" id="instruction" data-placeholder="instructionHint" spellcheck="false"></textarea></label>
           <div class="row sources-heading">
@@ -85,7 +90,9 @@
           </div>
           <div id="sources"></div>
           <div class="row"><button id="add" type="button" class="link" data-t="add"></button><small id="size"></small></div>
-          <label class="retry"><input type="checkbox" id="retry" checked><span data-t="retry"></span></label>
+          <label class="retry" id="retry-row"><input type="checkbox" id="retry" checked><span data-t="retry"></span></label>
+          <p class="note" id="lines-note" data-t="lineMode" hidden></p>
+          <label class="retry"><input type="checkbox" id="doc-no-thinking"><span data-t="noThinking"></span></label>
           <button class="primary" type="submit" id="extract" disabled data-t="extract"></button>
         </form>
         <section id="answer-box" aria-labelledby="answer-title">

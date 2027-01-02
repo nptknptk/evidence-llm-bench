@@ -67,7 +67,9 @@ def suite(args):
     if len(set(args.model)) != len(args.model):
         raise ValueError("Duplicate model ID")
     for name in args.model:
-        server.require_local(available, name)
+        model = server.require_local(available, name)
+        if args.no_thinking:
+            server.check_no_thinking(model)
     server.idle()
     if args.check:
         print(
@@ -77,6 +79,7 @@ def suite(args):
                     "dataset_sha256": dataset_hash,
                     "case_count": len(cases),
                     "prompt_version": args.prompt_version,
+                    "no_thinking": args.no_thinking,
                     "prompts_sha256": prompts_hash,
                     "models": {m: available[m]["digest"] for m in args.model},
                 },
@@ -114,6 +117,7 @@ def suite(args):
                     "benchmark_version": __version__,
                     "dataset_sha256": dataset_hash,
                     "prompt_version": args.prompt_version,
+                    "no_thinking": args.no_thinking,
                     "prompts_sha256": prompts_hash,
                     "model": setup,
                     "hardware": args.hardware,
@@ -139,6 +143,7 @@ def suite(args):
                         name,
                         "--prompt-version",
                         args.prompt_version,
+                        *(["--no-thinking"] if args.no_thinking else []),
                         "--base-url",
                         server.url + "/v1",
                         "--include-answers",
@@ -193,6 +198,7 @@ def main(argv=None):
     parser.add_argument("--max-chars", type=int, default=24000, help="Per-prompt character limit")
     parser.add_argument("--html-lang", choices=("en", "ru"), default="en")
     parser.add_argument("--prompt-version", choices=PROMPT_VERSIONS, default="1")
+    parser.add_argument("--no-thinking", action="store_true", help="Request reasoning_effort=none")
     parser.add_argument(
         "--check", action="store_true", help="Only check the model inventory and idle state"
     )

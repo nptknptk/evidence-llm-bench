@@ -14,6 +14,10 @@ from .files import parse_json_strict
 WARMUP = "Reply with the single word OK."
 
 
+class ThinkingRequired(ValueError):
+    """The selected Ollama revision explicitly requires thinking."""
+
+
 def is_remote(model):
     """Exclude remote aliases before sending even the warm-up message."""
     return bool(
@@ -91,6 +95,15 @@ class LocalServer:
         if not isinstance(models, list) or not all(isinstance(m, dict) for m in models):
             raise ValueError("Invalid list of loaded models")
         return models
+
+    def check_no_thinking(self, model):
+        """Check only verified local models. Older servers may omit this setting."""
+        thinking = self.api("show", {"model": model["name"]}).get("thinking")
+        values = thinking.get("values") if isinstance(thinking, dict) else None
+        if isinstance(values, list) and values and all(item is True for item in values):
+            raise ThinkingRequired(
+                f"{model['name']} requires thinking. Omit --no-thinking or choose another model"
+            )
 
     def idle(self):
         if self.active():

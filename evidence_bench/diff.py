@@ -27,6 +27,7 @@ def _side(paths, cases, digest):
     provenance = {
         "prompt_version": cfg["prompt_version"],
         "prompts_sha256": cfg["prompts_sha256"],
+        "reasoning_effort": cfg.get("reasoning_effort"),
         "models_without_prompt_hash": sorted(m for m in checks if not checks[m]["recorded_hash"]),
         "report_sha256_by_model": {
             model: source["report_sha256"]

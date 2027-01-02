@@ -8,10 +8,17 @@ const text = {
   benchIntro: ["Check accuracy, citations and speed. Then use a model on your document.",
     "Проверьте точность, цитаты и скорость. Затем выберите модель для своего документа."],
   installed: ["Installed models", "Локальные модели"], refresh: ["Refresh", "Обновить"],
-  prompt: ["Prompt", "Инструкция"], repeats: ["Repeats", "Повторы"],
+  prompt: ["Extraction mode", "Режим извлечения"], repeats: ["Repeats", "Повторы"],
   v1: ["v1 · Original", "v1 · Исходная"], v2: ["v2 · Format", "v2 · Формат"],
   v3: ["v3 · Relevance", "v3 · Условия"],
-  experimental: ["Experimental prompt", "Экспериментальная инструкция"],
+  v4: ["v4 · Select lines", "v4 · Выбор строк"],
+  noThinking: ["Ask the model to skip thinking if supported", "Запросить ответ без рассуждений, если модель это поддерживает"],
+  shortMode: ["Thinking off requested", "Запрошено без рассуждений"],
+  lineMode: ["The model selects lines. The app copies them from the source. Check whether they support the answer.",
+    "Модель выбирает строки, приложение копирует их из документа. Проверьте, подтверждают ли они ответ."],
+  badSelection: ["The model returned an invalid selection of source lines.",
+    "Модель неверно указала строки источника."],
+  experimental: ["Experimental mode", "Экспериментальный режим"],
   start: ["Run comparison", "Запустить проверку"], report: ["Save HTML report", "Скачать отчёт HTML"],
   dataset: ["Benchmark", "Проверочный набор"], synthetic: ["Synthetic examples", "Учебные примеры"],
   custom: ["Your dataset", "Ваш набор"], tasks: ["Distinct cases", "Разных заданий"],
@@ -30,9 +37,16 @@ const text = {
   attempts: ["Attempts", "Попыток"], passed: ["Strict passes", "Строго верно"], precision: ["Citation precision", "Точность цитат"],
   p50: ["Median time", "Медиана времени"], seconds: ["s", "с"],
   falsePos: ["Unsupported values", "Лишних значений"], missed: ["Missed fields", "Пропусков"], errors: ["Errors", "Ошибок ответа"],
+  limitErrors: ["Output limit", "Исчерпан лимит"],
+  invalidErrors: ["Invalid reply", "Неверный формат"],
+  requestErrors: ["Failed requests", "Сбой запроса"],
+  tryLines: ["For formatting errors, try v4 with a server that supports JSON Schema.",
+    "При ошибках формата попробуйте v4, если сервер поддерживает JSON Schema."],
+  tryShort: ["If your model allows it, try a separate run with thinking off.",
+    "Если модель позволяет, попробуйте отдельный запуск без рассуждений."],
   use: ["Use for document →", "К документу →"],
-  reading: ["Time uses parsed responses only. Citation precision is the share of distinct quotes covering reference evidence. Repeats use the same tasks.",
-    "Время посчитано по ответам, которые удалось разобрать. Точность цитат показывает долю разных цитат с эталонным фрагментом. В повторах используются те же задания."],
+  reading: ["Time includes all attempts, even failed requests. Citation precision is the share of distinct quotes covering reference evidence. Repeats use the same tasks.",
+    "Время учитывает все попытки, включая неудачные. Точность цитат показывает долю разных цитат с эталонным фрагментом. В повторах используются те же задания."],
   loading: ["Looking for installed models…", "Поиск установленных моделей…"],
   none: ["No local models found. Install a chat model in Ollama, then refresh.",
     "Локальных моделей нет. Установите в Ollama модель для чата и обновите список."],
@@ -46,7 +60,11 @@ const text = {
     "Сервер занят. Для сравнения нужен свободный Ollama. Если загружена одна модель, с ней можно работать во вкладке «Документ»."],
   changed: ["The selected model changed. Refresh the list and choose again.",
     "Выбранная модель изменилась. Обновите список и выберите её заново."],
+  missingDefault: ["The requested model is unavailable. Select an installed local chat model.",
+    "Указанная модель недоступна. Выберите установленную локальную модель для чата."],
   busy: ["Another request is running. Please wait.", "Дождитесь окончания другого запроса."],
+  thinking_required: ["A selected model requires thinking. Clear the skip-thinking option or change models.",
+    "Для одной из выбранных моделей рассуждения обязательны. Снимите флажок «Запросить ответ без рассуждений» или смените модель."],
   backend: ["Ollama returned unexpected data or its state changed. Check the server and refresh.",
     "Ollama вернул неожиданные данные или изменилось состояние сервера. Проверьте его и обновите список."],
   internal: ["The operation failed. Check the local app and try again.", "Не удалось выполнить операцию. Проверьте локальное приложение и повторите."],
@@ -78,8 +96,8 @@ const text = {
   save: ["Save JSON", "Скачать JSON"], line: ["Line", "Строка"], show: ["Show in text", "Показать в тексте"],
   empty: ["Enter a field and a document. The proposed value appears here only if every quote matches its cited paragraph.",
     "Укажите поле и добавьте текст. Значение появится здесь, только если все цитаты найдутся в указанных абзацах."],
-  caution: ["A matching quote does not prove that the interpretation is correct. Check the field, dates and units.",
-    "Совпадение цитаты не гарантирует верность вывода. Проверьте название поля, даты и единицы измерения."],
+  caution: ["Only the source location was checked. Make sure the quote refers to the right subject, conditions and units.",
+    "Проверено расположение цитаты. Сверьте, к какому объекту и условиям относится значение, и проверьте единицы измерения."],
   not_found: ["The model did not find the field. Check the source before concluding it is absent.",
     "Модель не нашла значение. Перед выводом об отсутствии данных проверьте источник."],
   invalid: ["The answer could not be verified. No value is shown.", "Ответ не удалось проверить. Значение скрыто."],
@@ -96,6 +114,7 @@ const text = {
 
 let lang = document.documentElement.lang;
 let info, models = [], active = [], excluded = 0, selected = new Set(), docModel = "";
+let initialSelection = true;
 let job = {phase: "idle", results: []}, reading = false, loading = false, requesting = false;
 let answer = null, warning = "", stopping = false, pollTimer;
 const t = key => (text[key] || text.internal)[lang === "ru" ? 1 : 0];
@@ -150,8 +169,8 @@ function showDocument(show) {
   window.scrollTo(0, 0);
 }
 function versions(id) {
-  const current = $(id).value || "1";
-  $(id).replaceChildren(...["1", "2", "3"].map(v => new Option(t("v" + v), v)));
+  const current = $(id).value || (id === "doc-version" ? "4" : "1");
+  $(id).replaceChildren(...["1", "2", "3", "4"].map(v => new Option(t("v" + v), v)));
   $(id).value = current;
 }
 function translate() {
@@ -177,14 +196,20 @@ function translate() {
 function controls() {
   const busy = running() || reading || requesting;
   $("start").disabled = busy || loading || !selected.size || !info;
-  for (const id of ["refresh", "bench-version", "repeats"]) $(id).disabled = busy || loading;
+  for (const id of ["refresh", "bench-version", "repeats", "bench-no-thinking"]) $(id).disabled = busy || loading;
   $("inventory").querySelectorAll("input").forEach(i => {i.disabled = busy;});
   for (const el of $("extract-form").elements) el.disabled = reading;
+  $("doc-refresh").disabled = loading || busy;
+  $("doc-empty").hidden = loading || !!models.length || !!warning;
+  const lines = $("doc-version").value === "4";
+  $("retry-row").hidden = lines;
+  $("lines-note").hidden = !lines;
   $("extract").disabled = loading || busy || !docModel;
   $("clear").disabled = $("example").disabled = reading;
   const count = info ? selected.size * info.cases * Number($("repeats").value) : 0;
   let note = count ? t("attempts") + " · " + number(count) : t("emptySelection");
-  if ($("bench-version").value !== "1") note += " · " + t("experimental");
+  if ($("bench-version").value === "4") note += " · " + t("lineMode");
+  else if ($("bench-version").value !== "1") note += " · " + t("experimental");
   $("request-count").textContent = note;
 }
 function renderModels() {
@@ -236,13 +261,21 @@ async function refresh() {
       invalidate();
       warn("changed");
     }
-    if (!old.length && models.length === 1) {
-      selected.add(models[0].name);
-      docModel = models[0].name;
+    if (initialSelection && models.length) {
+      initialSelection = false;
+      const preferred = info.document_defaults.model;
+      if (preferred) {
+        if (models.some(m => m.name === preferred)) docModel = preferred;
+        else warn("missingDefault");
+      } else if (models.length === 1) {
+        selected.add(models[0].name);
+        docModel = models[0].name;
+      }
     }
     $("connection").classList.add("ok");
   } catch (e) {
     models = []; active = []; selected.clear(); docModel = ""; excluded = 0;
+    invalidate();
     $("connection").classList.remove("ok");
     warn(e.message);
   } finally {
@@ -258,6 +291,7 @@ function useModel(score) {
   docModel = score.name;
   $("doc-model").value = docModel;
   $("doc-version").value = score.version;
+  $("doc-no-thinking").checked = score.no_thinking;
   invalidate();
   showDocument(true);
   $("field").focus();
@@ -287,7 +321,7 @@ function renderJob() {
       info.cases + " × " + job.repeats));
     const stats = node("dl", null, "stats");
     for (const [label, value] of [
-      ["passed", score.passed + "/" + score.n], ["p50", time(score.p50)],
+      ["passed", score.passed + "/" + score.n], ["p50", time(score.p50_all)],
       ["precision", score.precision == null ? "—" : number(100 * score.precision) + "%"]
     ]) {
       const pair = node("div");
@@ -298,7 +332,16 @@ function renderJob() {
       t("missed") + " " + score.missed, t("errors") + " " + score.errors].join(" · ");
     const choose = button(t("use"), () => useModel(score));
     choose.disabled = running() || reading || loading;
-    row.append(header, stats, node("p", note, "note"), choose);
+    row.append(header, stats, node("p", note, "note"));
+    if (score.errors) {
+      const {length, invalid, request} = score.error_breakdown;
+      const counts = [["limitErrors", length], ["invalidErrors", invalid], ["requestErrors", request]];
+      row.append(node("p", counts.filter(([, n]) => n).map(([label, n]) => t(label) + " " + n).join(" · "), "note"));
+      if (length && !score.no_thinking) row.append(node("p", t("tryShort"), "note"));
+      if (invalid && score.version !== "4") row.append(node("p", t("tryLines"), "note"));
+    }
+    if (score.no_thinking) row.append(node("p", t("shortMode"), "note"));
+    row.append(choose);
     $("results").append(row);
   }
   controls();
@@ -323,6 +366,7 @@ $("start").onclick = async () => {
     job = await api("start", {
       models: models.filter(m => selected.has(m.name)),
       version: $("bench-version").value,
+      no_thinking: $("bench-no-thinking").checked,
       repeats: Number($("repeats").value)
     });
     renderJob();
@@ -468,19 +512,28 @@ function renderAnswer() {
       let reason = "badSchema";
       if (answer.reason === "length") reason = "length";
       if (answer.reason === "inconsistent_retry") reason = "conflict";
+      if (answer.reason === "invalid_selection") reason = "badSelection";
       if (["unknown_document", "invalid_paragraph", "text_not_in_paragraph"].includes(answer.reason)) reason = "badQuote";
       if (/^(connection_or_timeout|http_)/.test(answer.reason)) reason = "network";
       box.append(node("p", t(reason) + " · " + answer.reason, "note"));
+      if (reason === "length" && !answer.reasoning_effort) box.append(node("p", t("tryShort"), "note"));
+      if (reason === "badSchema" && answer.prompt_version !== "4") box.append(node("p", t("tryLines"), "note"));
     }
   }
   if (answer.attempts.length > 1) box.append(node("p", t("retried"), "note"));
   if (answer.retry_skipped) box.append(node("p", t("skipped"), "note"));
-  box.append(node("p", [answer.model, "v" + answer.prompt_version, time(answer.elapsed_ms)].join(" · "), "note"));
+  const details = [answer.model, "v" + answer.prompt_version, time(answer.elapsed_ms)];
+  if (answer.reasoning_effort === "none") details.push(t("shortMode"));
+  box.append(node("p", details.join(" · "), "note"));
 }
 $("save").onclick = () => {
   if (answer) save("evidence-answer.json", JSON.stringify(answer, null, 2) + "\n", "application/json");
 };
-$("doc-model").onchange = () => {docModel = $("doc-model").value; invalidate();};
+$("doc-model").onchange = () => {
+  docModel = $("doc-model").value;
+  if (warning === "missingDefault" && docModel) warn();
+  invalidate();
+};
 $("doc-version").onchange = invalidate;
 $("extract-form").oninput = e => {if (e.target.type !== "file") invalidate();};
 $("extract-form").onsubmit = async event => {
@@ -490,8 +543,9 @@ $("extract-form").onsubmit = async event => {
   const data = {
     model: models.find(m => m.name === docModel),
     version: $("doc-version").value, field: $("field").value,
+    no_thinking: $("doc-no-thinking").checked,
     instruction: $("instruction").value, texts: inputs().map(a => a.value),
-    retry_citations: $("retry").checked
+    retry_citations: $("doc-version").value !== "4" && $("retry").checked
   };
   if (!data.field.trim() || data.texts.some(s => !s.trim())) {warn("document"); return;}
   reading = true;
@@ -511,7 +565,7 @@ $("extract-form").onsubmit = async event => {
 };
 $("compare-tab").onclick = () => showDocument(false);
 $("document-tab").onclick = () => showDocument(true);
-$("refresh").onclick = refresh;
+$("refresh").onclick = $("doc-refresh").onclick = refresh;
 $("bench-version").onchange = $("repeats").onchange = controls;
 $("lang").onchange = () => {lang = $("lang").value; translate();};
 
@@ -521,9 +575,13 @@ async function initialize() {
   translate();
   try {
     info = await api("info");
+    $("doc-version").value = info.document_defaults.version;
+    $("doc-no-thinking").checked = info.document_defaults.no_thinking;
     $("connection").title = info.ollama;
     job = await api("status");
+    if (running() || job.results.length) showDocument(false);
     if (job.version) $("bench-version").value = job.version;
+    $("bench-no-thinking").checked = !!job.no_thinking;
     if (job.repeats) $("repeats").value = job.repeats;
     translate();
     await refresh();

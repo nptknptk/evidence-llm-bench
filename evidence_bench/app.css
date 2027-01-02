@@ -65,11 +65,13 @@ small, .note, footer {font-size: .87rem; color: var(--dim)}
 .choice input {accent-color: var(--accent); width: 18px; height: 18px; flex-shrink: 0; margin: 0}
 .retry {display: flex; align-items: flex-start; gap: 9px; color: var(--dim); font-size: .88rem; font-weight: 400; cursor: pointer}
 .retry input {accent-color: var(--accent); width: 16px; height: 16px; margin: 2px 0 0; flex: none}
+#compare .retry {margin-top: 16px}
 .choice span {flex: 1; min-width: 0}
 .choice small {display: block; font-weight: 400}
 #inventory-note {margin: -4px 0 18px}
 .fields {display: grid; gap: 16px; grid-template-columns: minmax(0, 2fr) minmax(110px, 1fr)}
-.doc-columns .fields {grid-template-columns: repeat(2, minmax(0, 1fr))}
+.doc-columns .fields {grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end}
+#doc-refresh {font-size: .83rem; min-height: 28px}
 label {display: block; font-size: .94rem; font-weight: 600; min-width: 0}
 select, textarea, input:not([type=checkbox]) {
   display: block; width: 100%; background: white; margin-top: 7px; padding: 10px 12px;

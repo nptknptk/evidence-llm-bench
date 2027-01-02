@@ -2,10 +2,12 @@
 
 [Руководство на русском](README.ru.md) · [Changelog](CHANGELOG.md)
 
-Compare small language models on your computer, then use one to find a
-field in a new document. Inspect the proposed value alongside the lines
-the model cited. The app uses locally installed Ollama models. It never
-trains a model or downloads weights.
+Ask a local model for a field in a document and see the original lines
+behind its answer. Use the [browser app](#open-the-local-app), add a
+[tool to your assistant](#use-it-in-a-chat), or [compare models](#test-actual-models)
+on reviewed examples. You can start with one document and an installed
+Ollama chat model. No training, reference answers or weight downloads are
+required for extraction.
 
 Development version 0.2.0.dev0. The core CLI uses Python 3.10+ and its
 standard library. Run from a checkout or install with
@@ -25,16 +27,21 @@ The app opens a browser page on `127.0.0.1`. The terminal prints the same
 URL. Press Ctrl+C there to stop the app. Use `--no-open` to print the URL
 only, `--lang ru` for Russian or `--ollama-port` to change the default 11434.
 
-1. In **Compare**, select one or more local chat models. The app warms
-   each model and runs 12 synthetic cases in English and Russian. Choose
-   one pass for a quick check or three for repeatability. Compare strict
-   passes, unsupported values, citation precision and median response time.
-2. Select **Use for document** to carry the model and prompt into
-   **Document**. Try the editable example, paste text or open UTF-8
-   `.txt` and `.md` files. You can also go straight to this tab.
-3. Enter a field such as `Final price`, optionally specify conditions
+To open **Document** with a model and settings already selected, add
+`--model <installed-id> --prompt-version 4` and optionally `--no-thinking`.
+These flags only fill in the form. Nothing runs until you submit it.
+If the requested model is unavailable, the app leaves the choice to you.
+
+1. In **Document**, choose a model and try the editable example, paste
+   text or open UTF-8 `.txt` and `.md` files. The initial mode is v4.
+   The model chooses lines and the app copies them from the document.
+2. Enter a field such as `Final price`, optionally specify conditions
    and format, and select **Extract with citations**. Jump back to each
    source line to check its meaning. You can save the answer as JSON.
+3. Optionally open **Compare** to try one or three passes over 12 synthetic
+   tasks. The benchmark starts on v1. Select v4 to test the same line
+   selection mode. **Use for document** carries the model and extraction
+   mode back to your document.
 
 Comparison requires an idle Ollama server. The app releases each model
 it loaded. Extraction can reuse the selected model if it is the only one
@@ -61,6 +68,55 @@ python dist/evidence-bench.pyz
 
 With no arguments the archive launches the app. Pass `--help` to see the CLI.
 
+## Use it in a chat
+
+Choose the integration your host supports. Both use the same local
+extractor. A plain model running without an agent can use the browser app.
+
+**Agent skill.** Run `python -m tools.build_app --skill` from the checkout.
+Extract `dist/document-evidence.zip` into the skill directory of a trusted
+agent that can run Python. It contains the [skill instructions](integrations/document-evidence/SKILL.md)
+and one portable Python archive. Nothing is registered automatically.
+Ask the agent to find the final price after discounts in a local text
+file and cite the source line.
+
+**MCP over stdio.** In a virtual environment install the optional SDK
+with `python -m pip install '.[mcp]'`.
+Use the absolute path printed by `python -c "import sys; print(sys.executable)"`
+from this environment. In a host using `mcpServers`, add an entry like
+this, substituting your Python path and exact installed model name.
+
+```json
+{
+  "mcpServers": {
+    "document-evidence": {
+      "command": "/absolute/path/to/python",
+      "args": ["-I", "-m", "evidence_bench", "mcp", "--model", "qwen3:4b"]
+    }
+  }
+}
+```
+
+The host starts one tool, `extract_document_field`. Try these arguments.
+
+```json
+{
+  "field": "Final price",
+  "instruction": "Include the currency",
+  "text": "List price 120 EUR.\nFinal price 95 EUR."
+}
+```
+
+Check for `95 EUR` with `doc1`, line 2. A missing field returns
+`not_found`. An invalid answer has no value. Verify every interpretation.
+
+By default the tool reads only supplied text. For a fixed snapshot append
+`"--file", "/absolute/path/to/offer.txt"` to the launch arguments. Repeat
+for additional files. The tool then accepts only `field` and optional
+`instruction`. Restart it to refresh the snapshot or change model revision.
+The host can receive quotes from **any line** of every bound file. Choose
+a trusted local host for private material. See [data handling](SECURITY.md).
+
 ## Extract a field from text
 
 This example uses an existing local model and an existing UTF-8 file.
@@ -78,8 +134,9 @@ in input order. Each nonempty line is a paragraph. A quote has a zero-based
 `paragraph` and a one-based `line` that counts blank lines in the source.
 Names and paths of files are omitted from the prompt.
 
-If a model cites the wrong paragraph, the app can retry once. The checkbox
-in **Document** is on by default. In the CLI, opt in with `--retry-citations`.
+For v1–v3, if a model cites the wrong paragraph, the app can retry once.
+The checkbox is on by default in these modes. In the CLI, opt in with
+`--retry-citations`. Source selection in v4 uses a single request.
 The second request contains explicitly numbered paragraphs and omits the
 previous answer. A value is shown only if both attempts agree on it and
 every quote in the second response passes the location check. A conflicting
@@ -138,7 +195,8 @@ precision while the strict answer still passes.
 
 | Command | Use it to |
 |---|---|
-| [`app`](#open-the-local-app) | Compare installed Ollama models and open a document |
+| [`app`](#open-the-local-app) | Open a document or compare installed Ollama models |
+| [`mcp`](#use-it-in-a-chat) | Give a trusted chat host a read-only document tool over stdio |
 | [`extract`](#extract-a-field-from-text) | Propose a field with checked source locations, without a reference answer |
 | [`validate`](#dataset-format) | Check annotations or prepare a blind review sheet |
 | [`run`](#test-actual-models) | Query one or more local or explicitly authorized remote models |
@@ -193,13 +251,49 @@ requested property under the right conditions. Both versions change only
 the system instruction. The dataset, task message and strict scoring
 rules stay the same.
 
-Versions 2 and 3 were developed using the synthetic examples. Treat
-results on those examples as development feedback. Use
+**Version 4** changes the response protocol. Use `--prompt-version 4` in
+`extract` or `run` with a server supporting JSON schema via
+`response_format`. It is the default in **Document** and `mcp`. The CLI
+benchmark and `extract` retain the original v1 default. Each nonempty
+paragraph gets a unique one-based number across all documents. The model
+returns `{"sources":[2],"value":"95 EUR"}` or `{"sources":[],"value":""}`.
+The tool rejects duplicate and invalid numbers, then recovers the original
+document ID, paragraph and full text. It never edits the proposed value.
+With `--include-answers`, v4 saves both the raw selection and expanded
+answer. Replay checks that they still agree.
+
+Compare v4 with earlier modes as complete workflows. Valid quotes are
+expected when the tool copies a line. Check strict accuracy, missed fields,
+unsupported values, evidence precision and recall to judge whether it
+selected relevant lines. A full line can include unrelated or sensitive
+text. The scoring rules remain the same.
+
+Versions 2–4 are experimental. Treat results on the synthetic examples
+used during development as development feedback. Use
 separately reviewed, held-out documents before making general claims.
 Live reports include `config.prompts_sha256` for the rendered messages.
 `compare` rejects mixed prompt versions and mismatched hashes. Legacy
 version 1 reports without this hash are accepted. Offline JSONL prediction
 files do not establish which prompt was used.
+
+### Request a response without thinking
+
+If a thinking model reaches the output limit before it produces an answer,
+try `--no-thinking` with `extract`, `mcp`, `run` or `tools.ollama_suite`.
+In the app, check the corresponding box. The default omits the option.
+When enabled, the client requests `reasoning_effort: "none"`. Support
+depends on the server and model. See [Ollama compatibility](https://docs.ollama.com/api/openai-compatibility).
+A server can ignore or reject the request. The report records what was
+requested. Check the actual answers and length stops.
+
+The local app, `extract`, `mcp` and `tools.ollama_suite` check Ollama's
+`/api/show` metadata when this option is enabled. If a selected model
+explicitly requires thinking, they stop before warm-up and explain how
+to continue. The generic `run` client uses the chat endpoint directly.
+
+Use the same setting within a comparison. The `compare` command rejects
+mixed settings and `diff` can show the change between two matched runs.
+The benchmark never retries a failed request in another mode.
 
 ### Resume an interrupted run
 
@@ -418,7 +512,9 @@ text in the report. `length_stops` counts attempts where the server returned
 | Quote validity | Share of claimed quotes that are substrings of the specified paragraph after NFC and whitespace normalization |
 | Evidence precision | Distinct claims covering at least one gold span / all distinct quoted claims in schema-valid responses |
 | Evidence recall | Gold evidence spans covered by valid returned quotes / all expected spans, including missed/error cases |
-| p50 / p95 latency | Nearest-rank elapsed time for parsed responses only; errors and sample counts reported |
+| `p50_ms_parsed`, `p95_ms_parsed` | Nearest-rank request time for parsed responses only. `latency_samples` gives the sample count. |
+| `p50_ms_all` | Median request time including failures, as shown in the app. Offline predictions have no measured time. |
+| `error_breakdown` | Each response error counts once. Output limits take precedence over malformed replies. Request failures are separate. |
 | Usage | Server counts per attempt, including malformed answers. Summary token_usage gives sums and sample counts by field. Missing counts have null sums |
 
 Evidence precision measures alignment with the annotated spans, not semantic

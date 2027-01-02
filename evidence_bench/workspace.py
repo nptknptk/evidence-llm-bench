@@ -9,12 +9,12 @@ from importlib.resources import files
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import __version__
+from . import __version__, selection
 from .budget import prepare_prompts
 from .cli import make_report, run
 from .core import PROMPT_VERSIONS, load_dataset
 from .extract import extract, prepare_extraction
-from .ollama import LocalServer
+from .ollama import LocalServer, ThinkingRequired
 from .report import render_html
 
 
@@ -42,11 +42,12 @@ def _selection(item):
     return name, digest
 
 
-def _version(data):
+def _settings(data):
     version = data.get("version")
-    if version not in PROMPT_VERSIONS:
+    no_thinking = data.get("no_thinking", False)
+    if version not in PROMPT_VERSIONS or type(no_thinking) is not bool:
         raise Problem("settings")
-    return version
+    return version, no_thinking
 
 
 def _available(server, selected):
@@ -63,12 +64,32 @@ def _backend():
         yield
     except (OSError, http.client.HTTPException) as exc:
         raise Problem("offline") from exc
+    except ThinkingRequired as exc:
+        raise Problem("thinking_required") from exc
     except (KeyError, ValueError, TypeError) as exc:
         raise Problem("backend") from exc
 
 
 class Workspace:
-    def __init__(self, dataset=None, ollama_port=11434):
+    def __init__(
+        self,
+        dataset=None,
+        ollama_port=11434,
+        *,
+        document_model=None,
+        document_version=selection.VERSION,
+        document_no_thinking=False,
+    ):
+        if document_model is not None and (
+            not document_model.strip() or not document_model.isprintable()
+        ):
+            raise ValueError("Supply the exact installed model name for --model")
+        self.document_defaults = {
+            "model": document_model,
+            "version": document_version,
+            "no_thinking": document_no_thinking,
+        }
+        _settings(self.document_defaults)
         self.cases, self.digest = load_dataset(dataset or example_path())
         self.bundled = dataset is None
         self.server = LocalServer(ollama_port)
@@ -116,6 +137,7 @@ class Workspace:
             "bundled": self.bundled,
             "dataset_sha256": self.digest,
             "ollama": self.server.url,
+            "document_defaults": dict(self.document_defaults),
         }
 
     def status(self, data):
@@ -137,9 +159,9 @@ class Workspace:
 
     def document(self, data):
         name, revision = _selection(data.get("model"))
-        version = _version(data)
+        version, no_thinking = _settings(data)
         retry = data.get("retry_citations", False)
-        if type(retry) is not bool:
+        if type(retry) is not bool or (retry and version == selection.VERSION):
             raise Problem("settings")
         try:
             request = prepare_extraction(
@@ -158,12 +180,19 @@ class Workspace:
                         self.server.snapshot(model)
                     except ValueError as exc:
                         raise Problem("occupied") from exc
-                return extract(self.server, name, request, revision=revision, retry_citations=retry)
+                return extract(
+                    self.server,
+                    name,
+                    request,
+                    revision=revision,
+                    retry_citations=retry,
+                    no_thinking=no_thinking,
+                )
         finally:
             self.busy.release()
 
     def start(self, data):
-        version = _version(data)
+        version, no_thinking = _settings(data)
         repeats = data.get("repeats")
         selection = data.get("models")
         if type(repeats) is not int or repeats not in (1, 3):
@@ -178,6 +207,7 @@ class Workspace:
             allow_remote=False,
             api_key_env=None,
             prompt_version=version,
+            no_thinking=no_thinking,
             repeats=repeats,
             max_tokens=2048,
             max_chars=24000,
@@ -198,6 +228,9 @@ class Workspace:
                 models = _available(self.server, selected)
                 if self.server.active():
                     raise Problem("occupied")
+                if no_thinking:
+                    for model in models:
+                        self.server.check_no_thinking(model)
             self.cancel.clear()
             with self.lock:
                 self.report = None
@@ -207,6 +240,7 @@ class Workspace:
                     "done": 0,
                     "total": len(models) * len(self.cases) * repeats,
                     "version": version,
+                    "no_thinking": no_thinking,
                     "repeats": repeats,
                     "results": [],
                 }
@@ -257,12 +291,15 @@ class Workspace:
                             "name": name,
                             "digest": rev,
                             "version": args.prompt_version,
+                            "no_thinking": args.no_thinking,
                             "n": score["n"],
                             "errors": score["errors"],
+                            "error_breakdown": score["error_breakdown"],
                             "passed": score["decisions"]["correct"] + score["decisions"]["absent"],
                             "false_positives": score["failure_counts"].get("false_positive", 0),
                             "missed": score["decisions"]["missed"],
                             "p50": score["p50_ms_parsed"],
+                            "p50_all": score["p50_ms_all"],
                             "precision": score["evidence_precision"],
                         }
                     )

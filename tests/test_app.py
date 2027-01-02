@@ -116,6 +116,22 @@ class AppTests(OllamaTestCase):
         with self.assertRaisesRegex(ValueError, "approved"):
             Workspace(EXAMPLES / "industrial.draft.json", self.server.server_port)
 
+    def test_document_defaults_never_trigger_inference_or_change_comparison_settings(self):
+        chosen = Workspace(
+            ollama_port=self.server.server_port,
+            document_model="scripted-b",
+            document_version="2",
+            document_no_thinking=True,
+        )
+        self.assertEqual(
+            chosen.info({})["document_defaults"],
+            {"model": "scripted-b", "version": "2", "no_thinking": True},
+        )
+        self.assertEqual(chosen.status({}), {"phase": "idle", "results": []})
+        self.assertFalse(self.calls)
+        with self.assertRaisesRegex(ValueError, "model"):
+            Workspace(document_model=" ")
+
     def test_only_chat_capable_models_can_receive_text(self):
         self.inventory[0]["capabilities"] = ["embedding"]
         self.inventory[1]["capabilities"] = ["completion", "tools"]
@@ -186,6 +202,7 @@ class AppTests(OllamaTestCase):
             {"models": []},
             {"models": [self.inventory[0]] * 2},
             {"repeats": True},
+            {"no_thinking": 1},
             {"version": "0"},
             {"repeats": -1},
             {"models": ["unknown"]},
@@ -196,6 +213,8 @@ class AppTests(OllamaTestCase):
             {"field": " "},
             {"texts": ["A" * 25000]},
             {"retry_citations": "yes"},
+            {"no_thinking": "false"},
+            {"version": "4", "retry_citations": True},
             {"version": False},
             {"model": {"name": "scripted-a"}},
             {"texts": [{"path": "file"}]},
@@ -233,6 +252,39 @@ class AppTests(OllamaTestCase):
         self.post("start", dict(self.plan, models=[self.inventory[1]]))
         self.assertEqual(self.finished()["phase"], "complete")
         self.assertNotIn("scripted-a", self.post("report")["html"])
+
+    def test_thinking_only_revision_stops_before_warmup_or_document_transfer(self):
+        model = self.inventory[1]
+        self.metadata[model["name"]] = {"thinking": {"values": [True]}}
+        for action, request in (
+            ("start", self.plan),
+            ("extract", dict(self.request, model=model)),
+        ):
+            error = self.post(action, dict(request, no_thinking=True), 400)
+            self.assertEqual(error, {"error": "thinking_required"})
+        self.assertFalse(self.active)
+        self.assertTrue(
+            all(path in {"/api/tags", "/api/ps", "/api/show"} for path, _ in self.calls)
+        )
+        self.assertNotIn("Total", str(self.calls))
+        self.assertEqual(self.post("status")["phase"], "idle")
+        self.metadata[model["name"]]["thinking"]["values"].append(False)
+        self.post("start", dict(self.plan, no_thinking=True))
+        self.assertEqual(self.finished()["phase"], "complete")
+
+    def test_response_errors_and_elapsed_time_survive_an_entirely_invalid_run(self):
+        self.reply = lambda data: {"wrong": "private text"}
+        self.post("start", dict(self.plan, version="4"))
+        results = self.finished()["results"]
+        self.assertEqual(len(results), 2)
+        for result in results:
+            self.assertEqual(result["error_breakdown"], {"length": 0, "invalid": 12, "request": 0})
+            self.assertIsNone(result["p50"])
+            self.assertGreater(result["p50_all"], 0)
+        report = self.post("report", {"lang": "ru"})["html"]
+        self.assertIn("p50 всех попыток", report)
+        self.assertIn("Неверный формат", report)
+        self.assertNotIn("private text", report)
 
     def test_busy_server_cannot_be_taken_over(self):
         self.active = [self.inventory[1]]

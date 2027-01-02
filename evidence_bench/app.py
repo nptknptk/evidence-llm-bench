@@ -134,7 +134,13 @@ class AppServer(ThreadingHTTPServer):
 
 
 def serve(args):
-    workspace = Workspace(args.dataset, args.ollama_port)
+    workspace = Workspace(
+        args.dataset,
+        args.ollama_port,
+        document_model=args.model,
+        document_version=args.prompt_version,
+        document_no_thinking=args.no_thinking,
+    )
     with AppServer(workspace, args.port, args.lang) as server:
         print(f"Evidence LLM Bench · {server.url}/", flush=True)
         print("Ctrl+C · Stop the local app", flush=True)

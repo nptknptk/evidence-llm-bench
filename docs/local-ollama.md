@@ -68,6 +68,15 @@ install `python -m pip install '.[monitor]'` and pass `--server-pid` with
 the PID of the server handling this port. Verify the process and port
 yourself. Matching the process name alone cannot establish that association.
 
+Use `--prompt-version 4` to evaluate the line selection tool. A model
+returns numbered references. The client copies those lines from the source
+and checks the value and evidence against the same annotations. Compare
+the resulting workflow with direct replies using `diff`. If a model spends
+its output allowance on reasoning, run a separate experiment with
+`--no-thinking`. This asks a compatible server for `reasoning_effort=none`.
+Check the number of length stops and the actual answers before drawing
+conclusions.
+
 1. For each model in argument order, check the idle state. If sampling,
    collect approximately five seconds of idle observations first.
 2. Warm the model with a separate request capped at 16 output tokens. The
