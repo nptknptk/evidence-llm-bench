@@ -139,6 +139,7 @@ def serve(args):
         args.ollama_port,
         document_model=args.model,
         document_version=args.prompt_version,
+        document_max_tokens=args.max_tokens,
         document_no_thinking=args.no_thinking,
     )
     with AppServer(workspace, args.port, args.lang) as server:

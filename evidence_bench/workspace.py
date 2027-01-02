@@ -13,7 +13,13 @@ from . import __version__, selection
 from .budget import prepare_prompts
 from .cli import make_report, run
 from .core import PROMPT_VERSIONS, load_dataset
-from .extract import DOCUMENT_VERSION, extract, prepare_extraction
+from .extract import (
+    DOCUMENT_MAX_TOKENS,
+    DOCUMENT_VERSION,
+    extract,
+    output_limit,
+    prepare_extraction,
+)
 from .ollama import LocalServer, ThinkingRequired
 from .report import render_html
 
@@ -47,7 +53,11 @@ def _settings(data):
     no_thinking = data.get("no_thinking", False)
     if version not in PROMPT_VERSIONS or type(no_thinking) is not bool:
         raise Problem("settings")
-    return version, no_thinking
+    try:
+        limit = output_limit(data.get("max_tokens", DOCUMENT_MAX_TOKENS))
+    except ValueError as exc:
+        raise Problem("settings") from exc
+    return version, no_thinking, limit
 
 
 def _available(server, selected):
@@ -78,6 +88,7 @@ class Workspace:
         *,
         document_model=None,
         document_version=DOCUMENT_VERSION,
+        document_max_tokens=DOCUMENT_MAX_TOKENS,
         document_no_thinking=False,
     ):
         if document_model is not None and (
@@ -87,6 +98,7 @@ class Workspace:
         self.document_defaults = {
             "model": document_model,
             "version": document_version,
+            "max_tokens": output_limit(document_max_tokens),
             "no_thinking": document_no_thinking,
         }
         _settings(self.document_defaults)
@@ -159,13 +171,17 @@ class Workspace:
 
     def document(self, data):
         name, revision = _selection(data.get("model"))
-        version, no_thinking = _settings(data)
+        version, no_thinking, limit = _settings(data)
         retry = data.get("retry_citations", False)
         if type(retry) is not bool or (retry and version == selection.VERSION):
             raise Problem("settings")
         try:
             request = prepare_extraction(
-                data.get("texts"), data.get("field"), data.get("instruction", ""), version=version
+                data.get("texts"),
+                data.get("field"),
+                data.get("instruction", ""),
+                version=version,
+                max_tokens=limit,
             )
         except ValueError as exc:
             code = "too_large" if "oversize prompt" in str(exc) else "document"
@@ -192,7 +208,7 @@ class Workspace:
             self.busy.release()
 
     def start(self, data):
-        version, no_thinking = _settings(data)
+        version, no_thinking, limit = _settings(data)
         repeats = data.get("repeats")
         selection = data.get("models")
         if type(repeats) is not int or repeats not in (1, 3):
@@ -209,7 +225,7 @@ class Workspace:
             prompt_version=version,
             no_thinking=no_thinking,
             repeats=repeats,
-            max_tokens=2048,
+            max_tokens=limit,
             max_chars=24000,
             model_notes="",
             timeout=180,
@@ -240,6 +256,7 @@ class Workspace:
                     "done": 0,
                     "total": len(models) * len(self.cases) * repeats,
                     "version": version,
+                    "max_tokens": limit,
                     "no_thinking": no_thinking,
                     "repeats": repeats,
                     "results": [],
@@ -291,6 +308,7 @@ class Workspace:
                             "name": name,
                             "digest": rev,
                             "version": args.prompt_version,
+                            "max_tokens": args.max_tokens,
                             "no_thinking": args.no_thinking,
                             "n": score["n"],
                             "errors": score["errors"],

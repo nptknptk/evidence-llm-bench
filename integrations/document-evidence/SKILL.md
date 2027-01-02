@@ -17,7 +17,7 @@ python3 -I "/path/to/document-evidence/scripts/evidence-bench.pyz" extract \
   --field "Final price" --instruction "After discount, include the currency"
 ```
 
-Replace the example paths, model and question. Use the user's tested prompt and thinking settings when available. For v4 (line selection), omit `--retry-citations`. Repeat `--file` for explicitly supplied documents in order. With the source-only skill and an installed package, use `evidence-bench extract` with the same arguments. Pass values as separate arguments. Never interpolate document contents into shell commands. Keep results in memory unless the user asks for an export.
+Replace the example paths, model and question. Use the user's tested prompt, output limit and thinking settings when available. The file command accepts `--max-tokens`. Leave room for the original document in the model's context window. For v4 (line selection), omit `--retry-citations`. Repeat `--file` for explicitly supplied documents in order. With the source-only skill and an installed package, use `evidence-bench extract` with the same arguments. Pass values as separate arguments. Never interpolate document contents into shell commands. Keep results in memory unless the user asks for an export.
 
 - For `cited`, check whether the quoted lines support the claimed value for the requested subject and conditions. Check dates, units and amendments. If supported, give the value and the relevant quote with document and one-based line. Map `doc1`, `doc2` to file order. Flag unsupported or conflicting claims instead of guessing.
 - For `not_found`, say that the model did not find the field in the supplied text. This does not establish absence.

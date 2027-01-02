@@ -14,6 +14,13 @@ const text = {
   v4: ["v4 · Select lines", "v4 · Выбор строк"],
   noThinking: ["Ask the model to skip thinking if supported", "Запросить ответ без рассуждений, если модель это поддерживает"],
   shortMode: ["Thinking off requested", "Запрошено без рассуждений"],
+  outputLimit: ["Output limit in tokens", "Лимит ответа в токенах"],
+  responseSettings: ["Response settings", "Параметры ответа"],
+  limitNote: ["Allow space for both the document and the answer in the model’s context window. Thinking can use output tokens.",
+    "Запрос с документом и ответ должны поместиться в контекстное окно модели. На рассуждения тоже могут уходить токены ответа."],
+  tokenCap: ["Token limit", "Лимит токенов"],
+  tryMore: ["If the prompt and a longer answer fit the context window, try increasing the output limit.",
+    "Если в контекстном окне есть место для запроса и более длинного ответа, попробуйте увеличить лимит."],
   lineMode: ["The model selects lines. The app copies them from the source. Check whether they support the answer.",
     "Модель выбирает строки, приложение копирует их из документа. Проверьте, подтверждают ли они ответ."],
   badSelection: ["The model returned an invalid selection of source lines.",
@@ -199,7 +206,7 @@ function translate() {
 function controls() {
   const busy = running() || reading || requesting;
   $("start").disabled = busy || loading || !selected.size || !info;
-  for (const id of ["refresh", "bench-version", "repeats", "bench-no-thinking"]) $(id).disabled = busy || loading;
+  for (const id of ["refresh", "bench-version", "repeats", "bench-no-thinking", "bench-tokens"]) $(id).disabled = busy || loading;
   $("inventory").querySelectorAll("input").forEach(i => {i.disabled = busy;});
   for (const el of $("extract-form").elements) el.disabled = reading;
   $("doc-refresh").disabled = loading || busy;
@@ -207,10 +214,15 @@ function controls() {
   const lines = $("doc-version").value === "4";
   $("retry-row").hidden = lines;
   $("lines-note").hidden = !lines;
+  const options = [];
+  if ($("doc-tokens").validity.valid) options.push(t("tokenCap") + " " + $("doc-tokens").value);
+  if ($("doc-no-thinking").checked) options.push(t("shortMode"));
+  $("doc-summary").textContent = options.length ? " · " + options.join(" · ") : "";
   $("extract").disabled = loading || busy || !docModel;
   const model = models.find(m => m.name === docModel);
   const score = job.results.find(s => s.name === docModel && s.digest === model?.digest &&
-    s.version === $("doc-version").value && s.no_thinking === $("doc-no-thinking").checked);
+    s.version === $("doc-version").value && s.no_thinking === $("doc-no-thinking").checked &&
+    s.max_tokens === $("doc-tokens").valueAsNumber);
   const caution = $("absence-warning");
   const message = score?.false_positives ? t("absenceWarning").replace("{count}",
     score.false_positives + "/" + score.absent_attempts) : "";
@@ -303,6 +315,7 @@ function useModel(score) {
   $("doc-model").value = docModel;
   $("doc-version").value = score.version;
   $("doc-no-thinking").checked = score.no_thinking;
+  $("doc-tokens").value = score.max_tokens;
   invalidate();
   showDocument(true);
   $("field").focus();
@@ -329,7 +342,7 @@ function renderJob() {
     const row = node("article");
     const header = node("div", "", "row");
     header.append(node("h3", score.name), node("small", "v" + score.version + " · " +
-      info.cases + " × " + job.repeats));
+      info.cases + " × " + job.repeats + " · " + t("tokenCap") + " " + score.max_tokens));
     const stats = node("dl", null, "stats");
     for (const [label, value] of [
       ["passed", score.passed + "/" + score.n], ["p50", time(score.p50_all)],
@@ -349,7 +362,7 @@ function renderJob() {
       const {length, invalid, request} = score.error_breakdown;
       const counts = [["limitErrors", length], ["invalidErrors", invalid], ["requestErrors", request]];
       row.append(node("p", counts.filter(([, n]) => n).map(([label, n]) => t(label) + " " + n).join(" · "), "note"));
-      if (length && !score.no_thinking) row.append(node("p", t("tryShort"), "note"));
+      if (length) row.append(node("p", limitAdvice(score.no_thinking), "note"));
       if (invalid && score.version !== "4") row.append(node("p", t("tryLines"), "note"));
     }
     if (score.no_thinking) row.append(node("p", t("shortMode"), "note"));
@@ -370,6 +383,7 @@ async function poll() {
   if (running()) pollTimer = setTimeout(poll, 1200);
 }
 $("start").onclick = async () => {
+  if (!$("bench-tokens").reportValidity()) return;
   warn();
   stopping = false;
   requesting = true;
@@ -379,6 +393,7 @@ $("start").onclick = async () => {
       models: models.filter(m => selected.has(m.name)),
       version: $("bench-version").value,
       no_thinking: $("bench-no-thinking").checked,
+      max_tokens: $("bench-tokens").valueAsNumber,
       repeats: Number($("repeats").value)
     });
     renderJob();
@@ -506,6 +521,9 @@ function citation(quote) {
   $("answer").append(excerpt, footer);
   if (quote.match !== "exact") $("answer").append(node("small", t("normalized")));
 }
+function limitAdvice(withoutThinking) {
+  return t("tryMore") + (withoutThinking ? "" : " " + t("tryShort"));
+}
 function renderAnswer() {
   const box = $("answer");
   box.replaceChildren();
@@ -528,13 +546,13 @@ function renderAnswer() {
       if (["unknown_document", "invalid_paragraph", "text_not_in_paragraph"].includes(answer.reason)) reason = "badQuote";
       if (/^(connection_or_timeout|http_)/.test(answer.reason)) reason = "network";
       box.append(node("p", t(reason) + " · " + answer.reason, "note"));
-      if (reason === "length" && !answer.reasoning_effort) box.append(node("p", t("tryShort"), "note"));
+      if (reason === "length") box.append(node("p", limitAdvice(answer.reasoning_effort === "none"), "note"));
       if (reason === "badSchema" && answer.prompt_version !== "4") box.append(node("p", t("tryLines"), "note"));
     }
   }
   if (answer.attempts.length > 1) box.append(node("p", t("retried"), "note"));
   if (answer.retry_skipped) box.append(node("p", t("skipped"), "note"));
-  const details = [answer.model, "v" + answer.prompt_version, time(answer.elapsed_ms)];
+  const details = [answer.model, "v" + answer.prompt_version, t("tokenCap") + " " + answer.max_tokens, time(answer.elapsed_ms)];
   if (answer.reasoning_effort === "none") details.push(t("shortMode"));
   box.append(node("p", details.join(" · "), "note"));
 }
@@ -547,6 +565,7 @@ $("doc-model").onchange = () => {
   invalidate();
 };
 $("doc-version").onchange = invalidate;
+$("doc-tokens").oninvalid = () => { $("doc-options").open = true; };
 $("extract-form").oninput = e => {if (e.target.type !== "file") invalidate();};
 $("extract-form").onsubmit = async event => {
   event.preventDefault();
@@ -556,6 +575,7 @@ $("extract-form").onsubmit = async event => {
     model: models.find(m => m.name === docModel),
     version: $("doc-version").value, field: $("field").value,
     no_thinking: $("doc-no-thinking").checked,
+    max_tokens: $("doc-tokens").valueAsNumber,
     instruction: $("instruction").value, texts: inputs().map(a => a.value),
     retry_citations: $("doc-version").value !== "4" && $("retry").checked
   };
@@ -589,11 +609,13 @@ async function initialize() {
     info = await api("info");
     $("doc-version").value = info.document_defaults.version;
     $("doc-no-thinking").checked = info.document_defaults.no_thinking;
+    $("doc-tokens").value = info.document_defaults.max_tokens;
     $("connection").title = info.ollama;
     job = await api("status");
     if (running() || job.results.length) showDocument(false);
     if (job.version) $("bench-version").value = job.version;
     $("bench-no-thinking").checked = !!job.no_thinking;
+    if (job.max_tokens) $("bench-tokens").value = job.max_tokens;
     if (job.repeats) $("repeats").value = job.repeats;
     translate();
     await refresh();

@@ -23,6 +23,10 @@ class ToolTests(TestCase):
         with self.assertRaisesRegex(ValueError, "Omit --retry-citations"):
             DocumentTool(LocalServer(1), "tiny", "4", retry_citations=True)
 
+    def test_invalid_output_limit_prevents_startup(self):
+        with self.assertRaisesRegex(ValueError, "positive"):
+            DocumentTool(LocalServer(1), "tiny", "2", max_tokens=-1)
+
     def test_bad_arguments_are_private_and_rejected_before_connection(self):
         server = LocalServer(1)
         inline = DocumentTool(server, "tiny", "4")
@@ -40,6 +44,7 @@ class ToolTests(TestCase):
                 (inline, NAME, dict(valid, url="https://invalid.test")),
                 (inline, NAME, dict(valid, model="private model")),
                 (inline, NAME, dict(valid, retry_citations="true")),
+                (inline, NAME, dict(valid, max_tokens="20")),
                 (inline, NAME, dict(valid, text="\0")),
                 (inline, NAME, dict(valid, text="x" * 24001)),
                 (inline, NAME, dict(valid, text="x" * 23990)),
@@ -72,6 +77,7 @@ class ToolServerTests(OllamaTestCase):
             "2",
             retry_citations=True,
             no_thinking=True,
+            max_tokens=3000,
         )
         prompts = []
 
@@ -87,6 +93,7 @@ class ToolServerTests(OllamaTestCase):
         self.reply = reply
         result = tool.call(NAME, {"text": "Offer\nCost 12 EUR", "field": "cost"})
         self.assertEqual([p["reasoning_effort"] for p in prompts], ["none", "none"])
+        self.assertEqual([p["max_tokens"] for p in prompts], [3000, 3000])
         self.assertNotIn("wrong", str(prompts[1]))
         self.assertEqual((result["status"], result["reason"]), ("invalid", "inconsistent_retry"))
         self.assertIsNone(result["value"])
@@ -154,7 +161,14 @@ class ToolServerTests(OllamaTestCase):
                 str(self.server.server_port),
             ]
             if bound:
-                args += ["--file", str(source), "--no-thinking", "--retry-citations"]
+                args += [
+                    "--file",
+                    str(source),
+                    "--no-thinking",
+                    "--retry-citations",
+                    "--max-tokens",
+                    "3000",
+                ]
             else:
                 args += ["--prompt-version", "4"]
             settings = StdioServerParameters(command=sys.executable, args=args, cwd=folder)
@@ -183,6 +197,7 @@ class ToolServerTests(OllamaTestCase):
                 data = result.structuredContent
                 self.assertEqual(data, json.loads(result.content[0].text))
                 self.assertEqual(data["prompt_version"], "2" if bound else "4")
+                self.assertEqual(data["max_tokens"], 3000 if bound else 2048)
                 self.assertEqual(data.get("reasoning_effort"), "none" if bound else None)
                 self.assertEqual(data["verification"], "source_location_only")
                 self.assertEqual((data["value"], data["quotes"][0]["line"]), ("7", 3))

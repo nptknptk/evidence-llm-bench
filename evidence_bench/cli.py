@@ -19,7 +19,7 @@ from .checkpoint import progress
 from .client import LOOPBACK, call_model, check_endpoint
 from .core import PROMPT_VERSION, PROMPT_VERSIONS, load_dataset, prompt_digest, summarize
 from .diff import diff, summarize_diff
-from .extract import DOCUMENT_VERSION, extract_files
+from .extract import DOCUMENT_MAX_TOKENS, DOCUMENT_VERSION, extract_files
 from .files import atomic_write, check_output, prepare_outputs
 from .files import parse_json_strict as parse_json_strict
 from .records import compare, make_row, offline
@@ -182,6 +182,13 @@ def main(argv=None):
     )
     _thinking_option(mcp)
     _citation_option(mcp)
+    for subcommand in (app, mcp):
+        subcommand.add_argument(
+            "--max-tokens",
+            type=int,
+            default=DOCUMENT_MAX_TOKENS,
+            help="Output token limit for document requests (default: %(default)s)",
+        )
     mcp.add_argument("--model", required=True, help="Exact locally installed Ollama model ID")
     mcp.add_argument("--ollama-port", type=int, default=11434)
     mcp.add_argument(
@@ -218,7 +225,7 @@ def main(argv=None):
     extract = subs.add_parser("extract", help="Find one field with citations in local UTF-8 text")
     _prompt_options(extract)
     _thinking_option(extract)
-    extract.set_defaults(max_tokens=2048)
+    extract.set_defaults(max_tokens=DOCUMENT_MAX_TOKENS)
     extract.add_argument("--model", required=True, help="Exact locally installed Ollama model ID")
     extract.add_argument("--ollama-port", type=int, default=11434)
     _citation_option(extract)

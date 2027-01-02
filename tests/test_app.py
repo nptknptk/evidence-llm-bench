@@ -122,15 +122,35 @@ class AppTests(OllamaTestCase):
             document_model="scripted-b",
             document_version="2",
             document_no_thinking=True,
+            document_max_tokens=3000,
         )
         self.assertEqual(
             chosen.info({})["document_defaults"],
-            {"model": "scripted-b", "version": "2", "no_thinking": True},
+            {"model": "scripted-b", "version": "2", "no_thinking": True, "max_tokens": 3000},
         )
         self.assertEqual(chosen.status({}), {"phase": "idle", "results": []})
         self.assertFalse(self.calls)
         with self.assertRaisesRegex(ValueError, "model"):
             Workspace(document_model=" ")
+        with self.assertRaisesRegex(ValueError, "positive"):
+            Workspace(document_max_tokens=0)
+
+    def test_limit_is_recorded_and_sent_for_every_model_and_extraction(self):
+        self.post("start", dict(self.plan, max_tokens=3000))
+        state = self.finished()
+        self.assertEqual(state["max_tokens"], 3000)
+        self.assertEqual([x["max_tokens"] for x in state["results"]], [3000, 3000])
+        self.assertIn("Output limit 3000", self.post("report")["html"])
+        result = self.post("extract", dict(self.request, max_tokens=1234))
+        self.assertEqual(result["max_tokens"], 1234)
+        caps = [body["max_tokens"] for path, body in self.calls if path == "/v1/chat/completions"]
+        self.assertEqual(caps, [3000] * 24 + [1234])
+
+    def test_invalid_token_limits_fail_before_contacting_ollama(self):
+        for value in (None, False, True, 0, -4, 1.5, "2048"):
+            self.post("start", dict(self.plan, max_tokens=value), 400)
+            self.post("extract", dict(self.request, max_tokens=value), 400)
+        self.assertFalse(self.calls)
 
     def test_only_chat_capable_models_can_receive_text(self):
         self.inventory[0]["capabilities"] = ["embedding"]
@@ -176,6 +196,7 @@ class AppTests(OllamaTestCase):
             self.assertEqual(set(task), {"field", "instruction", "documents"})
         self.assertEqual(prompts[-1]["messages"][0], prompts[0]["messages"][0])
         self.assertEqual(prompts[-1]["max_tokens"], prompts[0]["max_tokens"])
+        self.assertEqual(prompts[-1]["max_tokens"], 2048)
         self.assertEqual(prompts[-1]["temperature"], 0)
 
     def test_no_inference_after_model_change_or_with_remote_alias(self):

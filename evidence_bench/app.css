@@ -66,6 +66,12 @@ small, .note, footer {font-size: .87rem; color: var(--dim)}
 .retry {display: flex; align-items: flex-start; gap: 9px; color: var(--dim); font-size: .88rem; font-weight: 400; cursor: pointer}
 .retry input {accent-color: var(--accent); width: 16px; height: 16px; margin: 2px 0 0; flex: none}
 #compare .retry {margin-top: 16px}
+#doc-options {margin-top: 6px}
+#doc-options summary {cursor: pointer; font-size: .9rem; font-weight: 600; padding-block: 7px}
+#doc-options small {font-weight: 400}
+#doc-options .retry {margin-top: 10px}
+.token-limit {display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; color: var(--dim); font-size: .88rem; font-weight: 400}
+.token-limit input[type=number] {margin: 0; width: 7rem; flex: none; font-variant-numeric: tabular-nums}
 .choice span {flex: 1; min-width: 0}
 .choice small {display: block; font-weight: 400}
 #inventory-note {margin: -4px 0 18px}
@@ -110,6 +116,18 @@ footer small {flex: none}
   form > label, .sources-heading {margin-top: 12px}
   #sources textarea {min-height: 115px}
   #extract {margin-top: 14px}
+}
+@media (min-width: 851px) and (max-height: 840px) {
+  .top {min-height: 60px}
+  #document .intro {margin: 16px 0}
+  #document .intro p {margin-top: 5px}
+  #doc-title {font-size: 2rem}
+  .doc-columns .sheet {padding-block: 16px}
+  form > label, .sources-heading {margin-top: 8px}
+  #sources > div {margin: 3px 0 4px}
+  #sources textarea {height: 120px}
+  #doc-options {margin-top: 2px}
+  #extract {margin-top: 8px}
 }
 @media (max-width: 850px) {
   .columns {grid-template-columns: 1fr; gap: 24px}

@@ -5,8 +5,10 @@
 ### Document assistant
 
 - Start in **Document** with v2. Keep **Compare** available as a separate check.
-- Preselect a document model and mode with `app --model`, `--prompt-version`
-  and `--no-thinking`. Opening the app does not load the model.
+- Preselect document settings with `app --model`, `--prompt-version`,
+  `--max-tokens` and `--no-thinking`. Opening the app does not load the model.
+- Carry the tested output limit into document extraction. Record the limit
+  in the saved answer. MCP accepts the same limit at startup.
 - Add `mcp` as an optional stdio integration for inline text or a fixed
   snapshot of operator-selected UTF-8 files. Pin the model revision during a session.
   Use v2 by default. Allow an optional citation retry in direct modes.

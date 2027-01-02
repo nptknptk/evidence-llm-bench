@@ -75,7 +75,18 @@ def check(browser, server, path):
     page.goto(server.url)
     expect(page.locator("#document")).to_be_visible()
     expect(page.locator("#doc-version")).to_have_value("2")
+    expect(page.locator("#doc-tokens")).to_have_value("2048")
+    expect(page.locator("#doc-options summary")).to_contain_text("2048")
+    expect(page.locator("#doc-tokens")).to_be_hidden()
     expect(page.locator("#retry")).to_be_checked()
+    page.select_option("#doc-model", "scripted-a")
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.click("#example")
+    if path:
+        page.screenshot(path=path / "short-screen.png", full_page=True)
+    action = page.locator("#extract").bounding_box()
+    assert action["y"] + action["height"] <= 768, action
+    page.click("#clear")
     page.select_option("#doc-version", "4")
     expect(page.locator("#doc-version")).to_have_value("4")
     expect(page.locator("#retry")).to_be_hidden()
@@ -96,12 +107,18 @@ def check(browser, server, path):
     choices.nth(0).check()
     choices.nth(1).check()
     page.select_option("#bench-version", "2")
+    page.fill("#bench-tokens", "0")
+    page.click("#start")
+    assert not page.locator("#bench-tokens").evaluate("el => el.validity.valid")
+    expect(page.locator("#progress-box")).to_be_hidden()
+    page.fill("#bench-tokens", "3000")
     page.check("#bench-no-thinking")
     expect(page.locator("#request-count")).to_contain_text("24")
     widths = [320, 390, 768, 1366]
     layout(page, widths, path, "ready")
     page.click("#start")
     expect(page.locator("#results article")).to_have_count(2)
+    expect(page.locator("#results article").first).to_contain_text("Лимит токенов 3000")
     expect(page.locator("#results article").first).to_contain_text("Неверный формат 12")
     expect(page.locator("#results article").first).to_contain_text("попробуйте v4")
     expect(page.locator("#results article").last).not_to_contain_text("Неверный формат")
@@ -114,8 +131,17 @@ def check(browser, server, path):
     expect(page.locator("#doc-model")).to_have_value("scripted-b")
     expect(page.locator("#doc-version")).to_have_value("2")
     expect(page.locator("#doc-no-thinking")).to_be_checked()
+    expect(page.locator("#doc-tokens")).to_have_value("3000")
+    expect(page.locator("#doc-options summary")).to_contain_text("без рассуждений")
+    page.locator("#doc-options summary").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#doc-tokens")).to_be_visible()
     warning = page.locator("#absence-warning")
     expect(warning).to_contain_text("3/3")
+    page.fill("#doc-tokens", "1200")
+    expect(warning).to_be_hidden()
+    page.fill("#doc-tokens", "3000")
+    expect(warning).to_be_visible()
     page.select_option("#doc-version", "4")
     expect(warning).to_be_hidden()
     page.select_option("#doc-version", "2")
@@ -129,6 +155,12 @@ def check(browser, server, path):
     page.select_option("#doc-model", "scripted-b")
     expect(warning).to_be_visible()
     page.click("#example")
+    page.fill("#doc-tokens", "-1")
+    page.click("#doc-options summary")
+    page.click("#extract")
+    expect(page.locator("#doc-tokens")).to_be_visible()
+    expect(page.locator(".value")).to_have_count(0)
+    page.fill("#doc-tokens", "3000")
     page.click("#extract")
     expect(page.locator(".value")).to_have_text("8500")
     expect(page.locator("#answer")).to_contain_text("второй запрос")
@@ -143,6 +175,7 @@ def check(browser, server, path):
         page.click("#save")
     result = json.loads(downloaded.value.path().read_bytes())
     assert result["reasoning_effort"] == "none"
+    assert result["max_tokens"] == 3000
     assert result["status"] == "cited" and result["quotes"][0]["line"] == 4
     assert [a["variant"] for a in result["attempts"]] == ["original", "numbered_v1"]
     page.uncheck("#retry")
@@ -191,6 +224,7 @@ def check_document_defaults(browser, mock):
         document_model="scripted-b",
         document_version="2",
         document_no_thinking=True,
+        document_max_tokens=3000,
     )
     mock.calls.clear()
     with AppServer(workspace, lang="ru") as server:
@@ -202,6 +236,8 @@ def check_document_defaults(browser, mock):
             expect(page.locator("#doc-model")).to_have_value("scripted-b")
             expect(page.locator("#doc-version")).to_have_value("2")
             expect(page.locator("#doc-no-thinking")).to_be_checked()
+            expect(page.locator("#doc-tokens")).to_have_value("3000")
+            expect(page.locator("#bench-tokens")).to_have_value("2048")
             expect(page.locator("#bench-version")).to_have_value("1")
             expect(page.locator("#bench-no-thinking")).not_to_be_checked()
             page.select_option("#doc-model", "scripted-a")

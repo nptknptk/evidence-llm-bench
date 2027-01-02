@@ -28,9 +28,10 @@ URL. Press Ctrl+C there to stop the app. Use `--no-open` to print the URL
 only, `--lang ru` for Russian or `--ollama-port` to change the default 11434.
 
 To open **Document** with a model and settings already selected, add
-`--model <installed-id> --prompt-version 2` and optionally `--no-thinking`.
-These flags only fill in the form. Nothing runs until you submit it.
-If the requested model is unavailable, the app leaves the choice to you.
+`--model <installed-id> --prompt-version 2`. The optional `--max-tokens`
+and `--no-thinking` flags also apply to this form. Nothing runs until
+you submit it. If the requested model is unavailable, the app leaves
+the choice to you.
 
 1. In **Document**, choose a model and try the editable example, paste
    text or open UTF-8 `.txt` and `.md` files. In v2, the initial mode,
@@ -41,14 +42,14 @@ If the requested model is unavailable, the app leaves the choice to you.
    source line to check its meaning. You can save the answer as JSON.
 3. Optionally open **Compare** to try one or three passes over 12 synthetic
    tasks. The benchmark starts on v1. Select v2 to test the initial
-   document prompt or v4 to test line selection. **Use for document** carries the model and extraction
-   mode back to your document.
+   document prompt or v4 to test line selection. **Use for document**
+   transfers the model, prompt, output limit and thinking option.
 
 Check how often a model proposed a value when the field was missing.
 The denominator includes every attempt on those cases, including errors.
 If the last comparison found such proposals, **Document** shows a warning
-for the same model revision, prompt and thinking setting. The warning
-describes the test cases. Always check the new document itself.
+for the same model revision, prompt, output limit and thinking option.
+The warning describes the test cases. Always check the new document itself.
 
 Comparison requires an idle Ollama server. The app releases each model
 it loaded. Extraction can reuse the selected model if it is the only one
@@ -142,10 +143,11 @@ in input order. Each nonempty line is a paragraph. A quote has a zero-based
 Names and paths of files are omitted from the prompt.
 
 For v1–v3, if a model cites the wrong paragraph, the app can retry once.
-The checkbox is on by default in these modes. With `extract` and `mcp`, opt in
-with `--retry-citations`. For v4 omit this option. Source selection uses
-one request.
-The second request contains explicitly numbered paragraphs and omits the
+The checkbox under **Response settings** is on by default in these modes.
+With `extract` and `mcp`, opt in with `--retry-citations`. Omit this option
+for v4. Source selection uses one request.
+
+When a citation retry runs, it numbers paragraphs explicitly and omits the
 previous answer. A value is shown only if both attempts agree on it and
 every quote in the second response passes the location check. A conflicting
 answer, including a change to “not found”, stays invalid. The same request
@@ -283,6 +285,21 @@ Live reports include `config.prompts_sha256` for the rendered messages.
 `compare` rejects mixed prompt versions and mismatched hashes. Legacy
 version 1 reports without this hash are accepted. Offline JSONL prediction
 files do not establish which prompt was used.
+
+### Adjust the output limit
+
+When answers stop early, check the available context before increasing
+**Output limit in tokens**. In **Document** open **Response settings**.
+The app, `extract` and `mcp` default to 2048 output tokens. Pass
+`--max-tokens` to set the limit at launch. For MCP, the operator sets
+this at startup and the chat cannot override it. The limit applies to
+each attempt, including a possible citation retry. Comparison always
+uses one request per attempt.
+
+The prompt, document, reasoning and final reply need room in the model's
+context window. Raising the output limit does not enlarge that window.
+Try shorter passages if space is tight. A longer answer can take more
+time. Compare identical settings before drawing conclusions.
 
 ### Request a response without thinking
 

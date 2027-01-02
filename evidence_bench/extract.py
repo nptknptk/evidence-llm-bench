@@ -14,6 +14,13 @@ from .ollama import LocalServer
 
 DEFAULT_INSTRUCTION = "Extract the requested field as written, including its units if present."
 DOCUMENT_VERSION = "2"
+DOCUMENT_MAX_TOKENS = 2048
+
+
+def output_limit(value):
+    if type(value) is not int or value < 1:
+        raise ValueError("The output token limit must be a positive integer")
+    return value
 
 
 def check_citation_mode(version, retry_citations):
@@ -38,7 +45,7 @@ def prepare_extraction(
     instruction="",
     *,
     version=PROMPT_VERSION,
-    max_tokens=2048,
+    max_tokens=DOCUMENT_MAX_TOKENS,
     max_chars=24000,
     tokenizer=None,
     context_window=None,
@@ -62,7 +69,7 @@ def prepare_extraction(
         line_map[document["id"]] = lines
     settings = SimpleNamespace(
         prompt_version=version,
-        max_tokens=max_tokens,
+        max_tokens=output_limit(max_tokens),
         max_chars=max_chars,
         tokenizer=tokenizer,
         context_window=context_window,
@@ -187,6 +194,7 @@ def extract(server, name, request, *, revision=None, retry_citations=False, no_t
         "model": name,
         "model_digest": model["digest"],
         "prompt_version": settings.prompt_version,
+        "max_tokens": settings.max_tokens,
         "prompts_sha256": attempts[0]["prompts_sha256"],
         "field": case["field"],
         "elapsed_ms": sum(a["elapsed_ms"] for a in attempts),

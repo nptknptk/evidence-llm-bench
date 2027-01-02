@@ -39,6 +39,7 @@
             <label><span data-t="repeats"></span><select id="repeats"><option>1</option><option>3</option></select></label>
           </div>
           <label class="retry"><input type="checkbox" id="bench-no-thinking"><span data-t="noThinking"></span></label>
+          <label class="token-limit"><span data-t="outputLimit"></span><input type="number" id="bench-tokens" min="1" step="1" value="2048" required></label>
           <button type="button" class="primary" id="start" disabled data-t="start"></button>
           <p id="request-count" class="note"></p>
         </section>
@@ -90,9 +91,14 @@
           </div>
           <div id="sources"></div>
           <div class="row"><button id="add" type="button" class="link" data-t="add"></button><small id="size"></small></div>
-          <label class="retry" id="retry-row"><input type="checkbox" id="retry" checked><span data-t="retry"></span></label>
           <p class="note" id="lines-note" data-t="lineMode" hidden></p>
-          <label class="retry"><input type="checkbox" id="doc-no-thinking"><span data-t="noThinking"></span></label>
+          <details id="doc-options">
+            <summary><span data-t="responseSettings"></span><small id="doc-summary"></small></summary>
+            <label class="retry" id="retry-row"><input type="checkbox" id="retry" checked><span data-t="retry"></span></label>
+            <label class="retry"><input type="checkbox" id="doc-no-thinking"><span data-t="noThinking"></span></label>
+            <label class="token-limit"><span data-t="outputLimit"></span><input type="number" id="doc-tokens" min="1" step="1" value="2048" required aria-describedby="token-note"></label>
+            <p class="note" id="token-note" data-t="limitNote"></p>
+          </details>
           <button class="primary" type="submit" id="extract" disabled data-t="extract"></button>
         </form>
         <section id="answer-box" aria-labelledby="answer-title">

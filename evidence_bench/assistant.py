@@ -7,7 +7,14 @@ import json
 import threading
 
 from . import __version__
-from .extract import check_citation_mode, extract, prepare_extraction, read_documents
+from .extract import (
+    DOCUMENT_MAX_TOKENS,
+    check_citation_mode,
+    extract,
+    output_limit,
+    prepare_extraction,
+    read_documents,
+)
 from .ollama import LocalServer, ThinkingRequired
 
 NAME = "extract_document_field"
@@ -26,12 +33,21 @@ class ToolError(Exception):
 
 class DocumentTool:
     def __init__(
-        self, server, model, version, texts=None, *, no_thinking=False, retry_citations=False
+        self,
+        server,
+        model,
+        version,
+        texts=None,
+        *,
+        no_thinking=False,
+        retry_citations=False,
+        max_tokens=DOCUMENT_MAX_TOKENS,
     ):
         check_citation_mode(version, retry_citations)
         self.server = server
         self.model = model
         self.version = version
+        self.max_tokens = output_limit(max_tokens)
         self.no_thinking = no_thinking
         self.retry_citations = retry_citations
         self.texts = texts
@@ -39,7 +55,7 @@ class DocumentTool:
         self.busy = threading.Lock()
         if texts is not None:
             # Check the snapshot before accepting requests. Recheck with the actual field later.
-            prepare_extraction(texts, "field", version=version)
+            prepare_extraction(texts, "field", version=version, max_tokens=self.max_tokens)
 
     def schema(self):
         properties = {
@@ -74,7 +90,11 @@ class DocumentTool:
         texts = self.texts if self.texts is not None else [arguments["text"]]
         try:
             request = prepare_extraction(
-                texts, arguments["field"], arguments.get("instruction", ""), version=self.version
+                texts,
+                arguments["field"],
+                arguments.get("instruction", ""),
+                version=self.version,
+                max_tokens=self.max_tokens,
             )
         except ValueError:
             raise ToolError("Use a nonempty field and a shorter plain-text document") from None
@@ -106,7 +126,15 @@ class DocumentTool:
         # Omit prompts, paths, request text, backend diagnostics and internal run metadata.
         response = {
             key: result[key]
-            for key in ("status", "value", "quotes", "reason", "model", "prompt_version")
+            for key in (
+                "status",
+                "value",
+                "quotes",
+                "reason",
+                "model",
+                "prompt_version",
+                "max_tokens",
+            )
         }
         if self.no_thinking:
             response["reasoning_effort"] = "none"
@@ -134,6 +162,7 @@ def serve_tool(args):
         texts,
         no_thinking=args.no_thinking,
         retry_citations=args.retry_citations,
+        max_tokens=args.max_tokens,
     )
     server = Server("document-evidence", version=__version__)
 
