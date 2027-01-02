@@ -28,20 +28,27 @@ URL. Press Ctrl+C there to stop the app. Use `--no-open` to print the URL
 only, `--lang ru` for Russian or `--ollama-port` to change the default 11434.
 
 To open **Document** with a model and settings already selected, add
-`--model <installed-id> --prompt-version 4` and optionally `--no-thinking`.
+`--model <installed-id> --prompt-version 2` and optionally `--no-thinking`.
 These flags only fill in the form. Nothing runs until you submit it.
 If the requested model is unavailable, the app leaves the choice to you.
 
 1. In **Document**, choose a model and try the editable example, paste
-   text or open UTF-8 `.txt` and `.md` files. The initial mode is v4.
-   The model chooses lines and the app copies them from the document.
+   text or open UTF-8 `.txt` and `.md` files. In v2, the initial mode,
+   the model supplies a value and quotes. For models that struggle to
+   format quotes, try v4. The app copies the lines the model chooses.
 2. Enter a field such as `Final price`, optionally specify conditions
    and format, and select **Extract with citations**. Jump back to each
    source line to check its meaning. You can save the answer as JSON.
 3. Optionally open **Compare** to try one or three passes over 12 synthetic
-   tasks. The benchmark starts on v1. Select v4 to test the same line
-   selection mode. **Use for document** carries the model and extraction
+   tasks. The benchmark starts on v1. Select v2 to test the initial
+   document prompt or v4 to test line selection. **Use for document** carries the model and extraction
    mode back to your document.
+
+Check how often a model proposed a value when the field was missing.
+The denominator includes every attempt on those cases, including errors.
+If the last comparison found such proposals, **Document** shows a warning
+for the same model revision, prompt and thinking setting. The warning
+describes the test cases. Always check the new document itself.
 
 Comparison requires an idle Ollama server. The app releases each model
 it loaded. Extraction can reuse the selected model if it is the only one
@@ -91,7 +98,7 @@ this, substituting your Python path and exact installed model name.
   "mcpServers": {
     "document-evidence": {
       "command": "/absolute/path/to/python",
-      "args": ["-I", "-m", "evidence_bench", "mcp", "--model", "qwen3:4b"]
+      "args": ["-I", "-m", "evidence_bench", "mcp", "--model", "qwen3:8b", "--retry-citations"]
     }
   }
 }
@@ -135,8 +142,9 @@ in input order. Each nonempty line is a paragraph. A quote has a zero-based
 Names and paths of files are omitted from the prompt.
 
 For v1–v3, if a model cites the wrong paragraph, the app can retry once.
-The checkbox is on by default in these modes. In the CLI, opt in with
-`--retry-citations`. Source selection in v4 uses a single request.
+The checkbox is on by default in these modes. With `extract` and `mcp`, opt in
+with `--retry-citations`. For v4 omit this option. Source selection uses
+one request.
 The second request contains explicitly numbered paragraphs and omits the
 previous answer. A value is shown only if both attempts agree on it and
 every quote in the second response passes the location check. A conflicting
@@ -252,9 +260,9 @@ the system instruction. The dataset, task message and strict scoring
 rules stay the same.
 
 **Version 4** changes the response protocol. Use `--prompt-version 4` in
-`extract` or `run` with a server supporting JSON schema via
-`response_format`. It is the default in **Document** and `mcp`. The CLI
-benchmark and `extract` retain the original v1 default. Each nonempty
+`app`, `mcp`, `extract` or `run` with a server supporting JSON schema via
+`response_format`. **Document** and `mcp` default to v2. The CLI benchmark
+and `extract` retain the original v1 default. Each nonempty
 paragraph gets a unique one-based number across all documents. The model
 returns `{"sources":[2],"value":"95 EUR"}` or `{"sources":[],"value":""}`.
 The tool rejects duplicate and invalid numbers, then recovers the original

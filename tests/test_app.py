@@ -146,6 +146,7 @@ class AppTests(OllamaTestCase):
         self.assertEqual(state["phase"], "complete")
         self.assertEqual(state["done"], 24)
         self.assertEqual(state["results"][0]["passed"], self.post("info")["absent"])
+        self.assertEqual(state["results"][0]["absent_attempts"], self.post("info")["absent"])
         self.assertEqual([s["name"] for s in state["results"]], ["scripted-a", "scripted-b"])
         report = self.post("report", {"lang": "ru"})["html"]
         self.assertIn("Результаты извлечения", report)
@@ -285,6 +286,14 @@ class AppTests(OllamaTestCase):
         self.assertIn("p50 всех попыток", report)
         self.assertIn("Неверный формат", report)
         self.assertNotIn("private text", report)
+
+    def test_real_citations_can_still_produce_false_positives(self):
+        self.reply = lambda data: {"sources": [1], "value": "3"}
+        self.post("start", dict(self.plan, models=self.inventory[:1], version="4", repeats=3))
+        score = self.finished()["results"][0]
+        self.assertEqual(score["errors"], 0)
+        self.assertEqual(score["absent_attempts"], 3 * self.post("info")["absent"])
+        self.assertEqual(score["false_positives"], score["absent_attempts"])
 
     def test_busy_server_cannot_be_taken_over(self):
         self.active = [self.inventory[1]]

@@ -37,7 +37,13 @@ def answer(data):
         }
     if data["model"] == "scripted-a":
         return {"malformed": True}
-    return {"found": False, "value": None, "quotes": []}
+    return {
+        "found": True,
+        "value": "3",
+        "quotes": [
+            {"document_id": docs[0]["id"], "paragraph": 0, "text": docs[0]["paragraphs"][0]}
+        ],
+    }
 
 
 def layout(page, sizes, path, title):
@@ -68,6 +74,9 @@ def check(browser, server, path):
     page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
     page.goto(server.url)
     expect(page.locator("#document")).to_be_visible()
+    expect(page.locator("#doc-version")).to_have_value("2")
+    expect(page.locator("#retry")).to_be_checked()
+    page.select_option("#doc-version", "4")
     expect(page.locator("#doc-version")).to_have_value("4")
     expect(page.locator("#retry")).to_be_hidden()
     page.select_option("#doc-model", "scripted-a")
@@ -105,6 +114,20 @@ def check(browser, server, path):
     expect(page.locator("#doc-model")).to_have_value("scripted-b")
     expect(page.locator("#doc-version")).to_have_value("2")
     expect(page.locator("#doc-no-thinking")).to_be_checked()
+    warning = page.locator("#absence-warning")
+    expect(warning).to_contain_text("3/3")
+    page.select_option("#doc-version", "4")
+    expect(warning).to_be_hidden()
+    page.select_option("#doc-version", "2")
+    expect(warning).to_be_visible()
+    page.uncheck("#doc-no-thinking")
+    expect(warning).to_be_hidden()
+    page.check("#doc-no-thinking")
+    expect(warning).to_be_visible()
+    page.select_option("#doc-model", "scripted-a")
+    expect(warning).to_be_hidden()
+    page.select_option("#doc-model", "scripted-b")
+    expect(warning).to_be_visible()
     page.click("#example")
     page.click("#extract")
     expect(page.locator(".value")).to_have_text("8500")
@@ -131,6 +154,7 @@ def check(browser, server, path):
     expect(page.locator(".value")).to_have_count(0)
     page.click("#clear")
     page.select_option("#lang", "en")
+    expect(warning).to_contain_text("last comparison")
     page.fill("#field", "Total")
     page.set_input_files(
         "#files",

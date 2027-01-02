@@ -7,7 +7,7 @@ import json
 import threading
 
 from . import __version__
-from .extract import extract, prepare_extraction, read_documents
+from .extract import check_citation_mode, extract, prepare_extraction, read_documents
 from .ollama import LocalServer, ThinkingRequired
 
 NAME = "extract_document_field"
@@ -25,11 +25,15 @@ class ToolError(Exception):
 
 
 class DocumentTool:
-    def __init__(self, server, model, version, texts=None, *, no_thinking=False):
+    def __init__(
+        self, server, model, version, texts=None, *, no_thinking=False, retry_citations=False
+    ):
+        check_citation_mode(version, retry_citations)
         self.server = server
         self.model = model
         self.version = version
         self.no_thinking = no_thinking
+        self.retry_citations = retry_citations
         self.texts = texts
         self.revision = None
         self.busy = threading.Lock()
@@ -86,6 +90,7 @@ class DocumentTool:
                 request,
                 revision=self.revision,
                 no_thinking=self.no_thinking,
+                retry_citations=self.retry_citations,
             )
         except ThinkingRequired:
             raise ToolError(
@@ -128,6 +133,7 @@ def serve_tool(args):
         args.prompt_version,
         texts,
         no_thinking=args.no_thinking,
+        retry_citations=args.retry_citations,
     )
     server = Server("document-evidence", version=__version__)
 

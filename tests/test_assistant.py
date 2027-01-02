@@ -19,6 +19,10 @@ from tools.build_app import build
 
 
 class ToolTests(TestCase):
+    def test_citation_retry_is_for_direct_modes_only(self):
+        with self.assertRaisesRegex(ValueError, "Omit --retry-citations"):
+            DocumentTool(LocalServer(1), "tiny", "4", retry_citations=True)
+
     def test_bad_arguments_are_private_and_rejected_before_connection(self):
         server = LocalServer(1)
         inline = DocumentTool(server, "tiny", "4")
@@ -35,6 +39,7 @@ class ToolTests(TestCase):
                 (inline, NAME, dict(valid, instruction=False)),
                 (inline, NAME, dict(valid, url="https://invalid.test")),
                 (inline, NAME, dict(valid, model="private model")),
+                (inline, NAME, dict(valid, retry_citations="true")),
                 (inline, NAME, dict(valid, text="\0")),
                 (inline, NAME, dict(valid, text="x" * 24001)),
                 (inline, NAME, dict(valid, text="x" * 23990)),
@@ -60,6 +65,36 @@ class ToolTests(TestCase):
 
 
 class ToolServerTests(OllamaTestCase):
+    def test_conflicting_retry_hides_both_values_and_preserves_no_thinking(self):
+        tool = DocumentTool(
+            LocalServer(self.server.server_port),
+            "scripted-a",
+            "2",
+            retry_citations=True,
+            no_thinking=True,
+        )
+        prompts = []
+
+        def reply(data):
+            prompts.append(data)
+            nth = len(prompts)
+            return {
+                "found": True,
+                "value": "wrong" if nth == 1 else "12 EUR",
+                "quotes": [{"document_id": "doc1", "paragraph": nth - 1, "text": "Cost 12 EUR"}],
+            }
+
+        self.reply = reply
+        result = tool.call(NAME, {"text": "Offer\nCost 12 EUR", "field": "cost"})
+        self.assertEqual([p["reasoning_effort"] for p in prompts], ["none", "none"])
+        self.assertNotIn("wrong", str(prompts[1]))
+        self.assertEqual((result["status"], result["reason"]), ("invalid", "inconsistent_retry"))
+        self.assertIsNone(result["value"])
+        self.assertEqual(result["quotes"], [])
+        self.assertNotIn("wrong", str(result))
+        self.assertNotIn("12 EUR", str(result))
+        self.assertFalse(self.active)
+
     def test_required_thinking_returns_only_actionable_guidance(self):
         self.metadata["scripted-a"] = {"thinking": {"values": [True]}}
         tool = DocumentTool(
@@ -99,9 +134,17 @@ class ToolServerTests(OllamaTestCase):
         source.write_text("private note\n\nRate 7\n")
         app = folder / "evidence.pyz"
         build(app)
-        self.reply = lambda data: {"value": "7", "sources": [2]}
+
+        def present(data):
+            if "response_format" in data:
+                return {"value": "7", "sources": [2]}
+            document = json.loads(data["messages"][1]["content"])["documents"][0]
+            numbered = isinstance(document["paragraphs"][0], dict)
+            quote = {"document_id": "doc1", "paragraph": 1 if numbered else 0, "text": "Rate 7"}
+            return {"found": True, "value": "7", "quotes": [quote]}
 
         async def exercise(bound):
+            self.reply = present
             args = [
                 str(app),
                 "mcp",
@@ -111,7 +154,9 @@ class ToolServerTests(OllamaTestCase):
                 str(self.server.server_port),
             ]
             if bound:
-                args += ["--file", str(source), "--no-thinking"]
+                args += ["--file", str(source), "--no-thinking", "--retry-citations"]
+            else:
+                args += ["--prompt-version", "4"]
             settings = StdioServerParameters(command=sys.executable, args=args, cwd=folder)
             async with (
                 stdio_client(settings) as (read, write),
@@ -137,6 +182,7 @@ class ToolServerTests(OllamaTestCase):
                 self.assertFalse(result.isError, result)
                 data = result.structuredContent
                 self.assertEqual(data, json.loads(result.content[0].text))
+                self.assertEqual(data["prompt_version"], "2" if bound else "4")
                 self.assertEqual(data.get("reasoning_effort"), "none" if bound else None)
                 self.assertEqual(data["verification"], "source_location_only")
                 self.assertEqual((data["value"], data["quotes"][0]["line"]), ("7", 3))
@@ -144,7 +190,11 @@ class ToolServerTests(OllamaTestCase):
                 self.assertNotIn("private note", str(result))
                 self.assertNotIn(str(source), str(self.calls))
                 self.assertFalse(self.active)
-                self.reply = lambda data: {"value": "", "sources": []}
+                self.reply = lambda data: (
+                    {"found": False, "value": None, "quotes": []}
+                    if bound
+                    else {"value": "", "sources": []}
+                )
                 missing = await session.call_tool(NAME, arguments)
                 self.assertFalse(missing.isError)
                 self.assertEqual(missing.structuredContent["status"], "not_found")
@@ -154,7 +204,6 @@ class ToolServerTests(OllamaTestCase):
                 self.assertTrue(invalid.isError)
                 self.assertNotIn("unchecked", str(invalid))
                 self.assertEqual(invalid.structuredContent["status"], "invalid")
-                self.reply = lambda data: {"value": "7", "sources": [2]}
 
         for bound in (False, True):
             self.calls.clear()

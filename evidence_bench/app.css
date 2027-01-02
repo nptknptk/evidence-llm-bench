@@ -95,7 +95,7 @@ form > label, .sources-heading {margin-top: 17px}
 #sources > div {margin: 6px 0 10px}
 textarea {min-height: 140px; resize: vertical; color: var(--ink)}
 #instruction {field-sizing: content; min-height: 46px; max-height: 12rem}
-#notice, #outcome {border: 1px solid #e6d4ae; background: #fff7e6; border-radius: 8px; color: #70430d; padding: 12px 16px; margin-top: 20px}
+#notice, #outcome, #absence-warning {border: 1px solid #e6d4ae; background: #fff7e6; border-radius: 8px; color: #70430d; padding: 12px 16px; margin-top: 20px}
 #notice {white-space: pre-line}
 #answer {border-top: 1px solid var(--rule); padding-top: 18px; margin-top: 15px}
 #answer h3 {margin-top: 16px}

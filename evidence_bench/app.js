@@ -37,6 +37,9 @@ const text = {
   attempts: ["Attempts", "Попыток"], passed: ["Strict passes", "Строго верно"], precision: ["Citation precision", "Точность цитат"],
   p50: ["Median time", "Медиана времени"], seconds: ["s", "с"],
   falsePos: ["Unsupported values", "Лишних значений"], missed: ["Missed fields", "Пропусков"], errors: ["Errors", "Ошибок ответа"],
+  noAbsent: ["No missing fields tested", "Заданий без значения не было"],
+  absenceWarning: ["In the last comparison, this model returned a value in {count} attempts where the field was absent. Check the subject and conditions even when the quote matches.",
+    "В последней проверке доля лишних ответов на вопросы без данных составила {count}. Даже если цитата совпала, проверьте предмет вопроса и условия."],
   limitErrors: ["Output limit", "Исчерпан лимит"],
   invalidErrors: ["Invalid reply", "Неверный формат"],
   requestErrors: ["Failed requests", "Сбой запроса"],
@@ -169,7 +172,7 @@ function showDocument(show) {
   window.scrollTo(0, 0);
 }
 function versions(id) {
-  const current = $(id).value || (id === "doc-version" ? "4" : "1");
+  const current = $(id).value || (id === "doc-version" ? "2" : "1");
   $(id).replaceChildren(...["1", "2", "3", "4"].map(v => new Option(t("v" + v), v)));
   $(id).value = current;
 }
@@ -205,6 +208,14 @@ function controls() {
   $("retry-row").hidden = lines;
   $("lines-note").hidden = !lines;
   $("extract").disabled = loading || busy || !docModel;
+  const model = models.find(m => m.name === docModel);
+  const score = job.results.find(s => s.name === docModel && s.digest === model?.digest &&
+    s.version === $("doc-version").value && s.no_thinking === $("doc-no-thinking").checked);
+  const caution = $("absence-warning");
+  const message = score?.false_positives ? t("absenceWarning").replace("{count}",
+    score.false_positives + "/" + score.absent_attempts) : "";
+  if (caution.textContent !== message) caution.textContent = message;
+  caution.hidden = !message;
   $("clear").disabled = $("example").disabled = reading;
   const count = info ? selected.size * info.cases * Number($("repeats").value) : 0;
   let note = count ? t("attempts") + " · " + number(count) : t("emptySelection");
@@ -328,7 +339,8 @@ function renderJob() {
       pair.append(node("dt", t(label)), node("dd", value));
       stats.append(pair);
     }
-    const note = [t("falsePos") + " " + score.false_positives,
+    const note = [score.absent_attempts ? t("falsePos") + " " +
+      score.false_positives + "/" + score.absent_attempts : t("noAbsent"),
       t("missed") + " " + score.missed, t("errors") + " " + score.errors].join(" · ");
     const choose = button(t("use"), () => useModel(score));
     choose.disabled = running() || reading || loading;

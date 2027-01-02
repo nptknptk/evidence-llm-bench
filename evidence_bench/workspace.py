@@ -13,7 +13,7 @@ from . import __version__, selection
 from .budget import prepare_prompts
 from .cli import make_report, run
 from .core import PROMPT_VERSIONS, load_dataset
-from .extract import extract, prepare_extraction
+from .extract import DOCUMENT_VERSION, extract, prepare_extraction
 from .ollama import LocalServer, ThinkingRequired
 from .report import render_html
 
@@ -77,7 +77,7 @@ class Workspace:
         ollama_port=11434,
         *,
         document_model=None,
-        document_version=selection.VERSION,
+        document_version=DOCUMENT_VERSION,
         document_no_thinking=False,
     ):
         if document_model is not None and (
@@ -297,6 +297,7 @@ class Workspace:
                             "error_breakdown": score["error_breakdown"],
                             "passed": score["decisions"]["correct"] + score["decisions"]["absent"],
                             "false_positives": score["failure_counts"].get("false_positive", 0),
+                            "absent_attempts": sum(not r["expected_found"] for r in rows),
                             "missed": score["decisions"]["missed"],
                             "p50": score["p50_ms_parsed"],
                             "p50_all": score["p50_ms_all"],

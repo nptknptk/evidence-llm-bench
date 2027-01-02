@@ -19,7 +19,7 @@ from .checkpoint import progress
 from .client import LOOPBACK, call_model, check_endpoint
 from .core import PROMPT_VERSION, PROMPT_VERSIONS, load_dataset, prompt_digest, summarize
 from .diff import diff, summarize_diff
-from .extract import extract_files
+from .extract import DOCUMENT_VERSION, extract_files
 from .files import atomic_write, check_output, prepare_outputs
 from .files import parse_json_strict as parse_json_strict
 from .records import compare, make_row, offline
@@ -164,6 +164,14 @@ def _thinking_option(parser):
     )
 
 
+def _citation_option(parser):
+    parser.add_argument(
+        "--retry-citations",
+        action="store_true",
+        help="For v1–v3, retry a misplaced quote once with explicit paragraph numbers",
+    )
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="evidence-bench", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -173,9 +181,15 @@ def main(argv=None):
         "mcp", help="Serve a document extraction tool over stdio (optional MCP SDK)"
     )
     _thinking_option(mcp)
+    _citation_option(mcp)
     mcp.add_argument("--model", required=True, help="Exact locally installed Ollama model ID")
     mcp.add_argument("--ollama-port", type=int, default=11434)
-    mcp.add_argument("--prompt-version", choices=PROMPT_VERSIONS, default=selection.VERSION)
+    mcp.add_argument(
+        "--prompt-version",
+        choices=PROMPT_VERSIONS,
+        default=DOCUMENT_VERSION,
+        help="Extraction prompt (default: %(default)s)",
+    )
     mcp.add_argument(
         "--file",
         type=Path,
@@ -187,8 +201,8 @@ def main(argv=None):
     app.add_argument(
         "--prompt-version",
         choices=PROMPT_VERSIONS,
-        default=selection.VERSION,
-        help="Initial Document prompt (default: 4)",
+        default=DOCUMENT_VERSION,
+        help="Initial Document prompt (default: %(default)s)",
     )
     app.add_argument(
         "--no-thinking",
@@ -207,11 +221,7 @@ def main(argv=None):
     extract.set_defaults(max_tokens=2048)
     extract.add_argument("--model", required=True, help="Exact locally installed Ollama model ID")
     extract.add_argument("--ollama-port", type=int, default=11434)
-    extract.add_argument(
-        "--retry-citations",
-        action="store_true",
-        help="If a quote cannot be located, try once more with explicit paragraph numbers",
-    )
+    _citation_option(extract)
     extract.add_argument("--field", required=True, help="Which field to extract")
     extract.add_argument("--instruction", default="", help="Optional conditions and output format")
     extract.add_argument(

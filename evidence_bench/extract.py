@@ -13,6 +13,12 @@ from .files import atomic_write, prepare_outputs
 from .ollama import LocalServer
 
 DEFAULT_INSTRUCTION = "Extract the requested field as written, including its units if present."
+DOCUMENT_VERSION = "2"
+
+
+def check_citation_mode(version, retry_citations):
+    if retry_citations and version == selection.VERSION:
+        raise ValueError("Source selection uses a single request. Omit --retry-citations for v4")
 
 
 def _document(text, index):
@@ -121,8 +127,7 @@ def _numbered(prompts):
 def extract(server, name, request, *, revision=None, retry_citations=False, no_thinking=False):
     case, line_map, prompts, settings = request
     selecting = settings.prompt_version == selection.VERSION
-    if retry_citations and selecting:
-        raise ValueError("Source selection uses a single request. Omit --retry-citations for v4")
+    check_citation_mode(settings.prompt_version, retry_citations)
     model = server.require_local(server.inventory(), name, revision)
     if no_thinking:
         server.check_no_thinking(model)
