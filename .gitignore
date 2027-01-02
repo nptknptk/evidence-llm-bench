@@ -4,7 +4,17 @@ __pycache__/
 .env
 .env.*
 reports/
+evidence-draft-*.json
+evidence-review-*.json
+evidence-answer*.json
+evidence-report*.html
 *.egg-info/
 dist/
 build/
 .pytest_cache/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+.coverage
+.ruff_cache/

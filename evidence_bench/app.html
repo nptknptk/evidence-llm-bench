@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="@@LANG@@" translate="no">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="evidence-session" content="@@SESSION@@">
+  <title>Evidence LLM Bench</title>
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="shell top">
+      <strong class="brand"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M1 3h28v6H1zm0 9h19v6H1zm0 9h25v6H1z"/></svg>Evidence LLM Bench</strong>
+      <nav aria-label="Workspace">
+        <button id="document-tab" aria-controls="document" aria-pressed="true" data-t="docTab"></button>
+        <button id="compare-tab" aria-controls="compare" aria-pressed="false" data-t="benchTab"></button>
+      </nav>
+      <div class="tools">
+        <span id="connection" role="status">Ollama</span>
+        <select id="lang" aria-label="Language / Язык"><option value="ru">RU</option><option value="en">EN</option></select>
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <div id="notice" role="alert" hidden></div>
+    <section id="compare" aria-labelledby="compare-title" hidden>
+      <div class="intro">
+        <div><h1 id="compare-title" data-t="compare"></h1><p data-t="benchIntro"></p></div>
+        <button class="secondary" id="report" hidden data-t="report"></button>
+      </div>
+      <div class="columns">
+        <section class="sheet">
+          <div class="row"><h2 data-t="installed"></h2><button id="refresh" class="link" data-t="refresh"></button></div>
+          <div id="inventory" class="choices"></div>
+          <p id="inventory-note" class="note" hidden></p>
+          <div class="fields">
+            <label><span data-t="prompt"></span><select id="bench-version"></select></label>
+            <label><span data-t="repeats"></span><select id="repeats"><option>1</option><option>3</option></select></label>
+          </div>
+          <label class="retry"><input type="checkbox" id="bench-no-thinking"><span data-t="noThinking"></span></label>
+          <label class="token-limit"><span data-t="outputLimit"></span><input type="number" id="bench-tokens" min="1" step="1" value="2048" required></label>
+          <button type="button" class="primary" id="start" disabled data-t="start"></button>
+          <p id="request-count" class="note"></p>
+        </section>
+        <div>
+          <div class="row"><h2 id="right-title" data-t="dataset"></h2><small id="source-name"></small></div>
+          <section id="progress-box" hidden>
+            <div class="row"><strong id="phase" role="status"></strong><span id="count"></span></div>
+            <progress id="progress" value="0" max="1" aria-label="Progress"></progress>
+            <button type="button" class="link" id="stop" data-t="stop"></button>
+          </section>
+          <p id="outcome" role="status" hidden></p>
+          <div id="results"></div>
+          <div id="guide">
+            <dl class="stats">
+              <div><dt data-t="tasks"></dt><dd id="total-cases">—</dd></div>
+              <div><dt data-t="absent"></dt><dd id="absent-cases">—</dd></div>
+              <div><dt data-t="multiple"></dt><dd id="multi-cases">—</dd></div>
+            </dl>
+            <h3 data-t="what"></h3>
+            <p data-t="rule"></p>
+            <p class="note" id="limits"></p>
+          </div>
+          <p class="note" hidden id="reading" data-t="reading"></p>
+        </div>
+      </div>
+    </section>
+    <section id="document" aria-labelledby="doc-title">
+      <div class="intro">
+        <div><h1 id="doc-title" data-t="docTitle"></h1><p data-t="docIntro"></p></div>
+        <button type="button" id="example" class="secondary" data-t="example"></button>
+        <button type="button" id="clear" class="secondary" hidden data-t="clear"></button>
+      </div>
+      <div class="columns doc-columns">
+        <form class="sheet" id="extract-form" autocomplete="off">
+          <div class="fields">
+            <div>
+              <div class="row"><label for="doc-model" data-t="model"></label><button type="button" class="link" id="doc-refresh" data-t="refresh"></button></div>
+              <select id="doc-model" required></select>
+            </div>
+            <label><span data-t="prompt"></span><select id="doc-version"></select></label>
+          </div>
+          <p class="note" id="doc-empty" hidden data-t="none"></p>
+          <label><span data-t="field"></span><input id="field" required data-placeholder="fieldHint" spellcheck="false"></label>
+          <label><span data-t="instruction"></span><textarea rows="1" id="instruction" data-placeholder="instructionHint" spellcheck="false"></textarea></label>
+          <div class="row sources-heading">
+            <h2 data-t="source"></h2>
+            <input id="files" type="file" accept=".txt,.md,text/plain,text/markdown" multiple hidden>
+            <button type="button" id="open" class="link" data-t="open"></button>
+          </div>
+          <div id="sources"></div>
+          <div class="row"><button id="add" type="button" class="link" data-t="add"></button><small id="size"></small></div>
+          <p class="note" id="lines-note" data-t="lineMode" hidden></p>
+          <details id="doc-options">
+            <summary><span data-t="responseSettings"></span><small id="doc-summary"></small></summary>
+            <label class="retry" id="retry-row"><input type="checkbox" id="retry" checked><span data-t="retry"></span></label>
+            <label class="retry"><input type="checkbox" id="doc-no-thinking"><span data-t="noThinking"></span></label>
+            <label class="token-limit"><span data-t="outputLimit"></span><input type="number" id="doc-tokens" min="1" step="1" value="2048" required aria-describedby="token-note"></label>
+            <p class="note" id="token-note" data-t="limitNote"></p>
+          </details>
+          <button class="primary" type="submit" id="extract" disabled data-t="extract"></button>
+        </form>
+        <section id="answer-box" aria-labelledby="answer-title">
+          <div class="row"><h2 id="answer-title" data-t="answer"></h2><button id="save" hidden class="link" data-t="save"></button></div>
+          <p id="absence-warning" role="status" hidden></p>
+          <div id="answer" aria-live="polite"></div>
+        </section>
+      </div>
+    </section>
+    <noscript>Enable JavaScript to use this local app. The command line runs without JavaScript.</noscript>
+  </main>
+  <footer class="shell">
+    <span id="privacy" data-t="privacy"></span>
+    <small id="build"></small>
+  </footer>
+</body>

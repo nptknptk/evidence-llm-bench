@@ -1,0 +1,114 @@
+:root {
+  --ink: #172f32;
+  --quiet: #465e61;
+  --line: #c8d4d1;
+  --ok: #006754;
+  --format: #8c4a00;
+  --fail: #ad2e38;
+  --error: #5b408c;
+  --paper: #fcfcf8;
+  color-scheme: light;
+  scrollbar-color: #74938d var(--paper);
+  font: 16px/1.48 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+* {box-sizing: border-box}
+body {max-width: 1220px; margin: auto; padding: 0 clamp(16px,5vw,64px) 48px}
+::selection {background: #b6e8d9; color: var(--ink)}
+:focus-visible {outline: 3px solid #006598; outline-offset: 3px}
+header, .heading, .legend, .measure, .labels, .filters {display:flex; align-items:center; gap: 12px; flex-wrap:wrap}
+header, .heading {justify-content:space-between}
+header {padding: 20px 0; border-bottom: 2px solid var(--ink); font-size:.92rem}
+header b {display:flex; align-items:center; gap:10px}
+header svg {width:26px; height:26px; fill:var(--ok)}
+h1, h2 {text-wrap:balance; margin:0; line-height:1.24}
+h1 {font: normal clamp(2.1rem, 5vw, 3.75rem)/1.08 Georgia, "Times New Roman", serif; letter-spacing:-.03em}
+h2 {font-size:clamp(1.3rem, 3vw, 1.65rem); letter-spacing:-.02em}
+section {margin-top:42px}
+p {margin:.65rem 0 0; max-width:76ch; color:var(--quiet)}
+small, .muted, time {color:var(--quiet); font-size:.86rem}
+code, b, strong, .id {overflow-wrap:anywhere}
+code {font: .85em/1.45 ui-monospace, Menlo, monospace}
+.legend {gap: 8px 22px; margin:25px 0 12px; font-size:.86rem}
+.legend span {display:inline-flex; align-items:center; gap:7px}
+.legend i {width:14px; height:11px; background:currentColor}
+.pass {color:var(--ok)}
+.format {color:var(--format)}
+.fail {color:var(--fail)}
+.error {color:var(--error)}
+.measure {display:grid; grid-template-columns: minmax(9rem, 1fr) 3fr; gap:22px; border-top: 1px solid var(--line); padding:18px 0}
+.measure:last-child {border-bottom:1px solid var(--line)}
+.measure b {font-weight:650; font-size:1.15rem}
+.labels {justify-content:space-between; font-size:.96rem}
+.labels strong {font-variant-numeric:tabular-nums; margin-left:6px; font-size:1.14rem}
+.bar {margin-top:9px; height:17px; display:flex; gap:3px}
+.bar span {background:currentColor}
+.scroll {margin-top:14px; overflow-x:auto; scrollbar-width:thin}
+table {border-collapse:collapse; text-align:right; width:100%; font-size:.94rem}
+th,td {padding:.74rem .8rem; border-bottom:1px solid var(--line); white-space:nowrap; vertical-align:middle}
+thead th {font-size:.85rem; color:var(--quiet); font-weight:550; border-top:1px solid var(--line); background:#eef3ed}
+th:first-child {text-align:left; padding-left:.55rem; white-space:normal; overflow-wrap:anywhere}
+tbody tr:hover {background:#f0f5f0}
+.filters {gap:5px}
+button {border:1px solid var(--line); background:var(--paper); color:var(--ink); padding:9px 13px; font:inherit; font-size:.87rem; cursor:pointer; border-radius:5px}
+button:hover {background:#e8f2ed}
+button[aria-pressed=true] {background:var(--ink); color:var(--paper); border-color:var(--ink)}
+.cases {margin-top:16px; border-top:1px solid var(--line)}
+details {border-bottom:1px solid var(--line)}
+summary {display:grid; grid-template-columns:18px minmax(9rem, 1fr) 2fr; align-items:center; gap:14px; min-height:54px; padding:10px; cursor:pointer; list-style:none}
+summary::-webkit-details-marker {display:none}
+summary:hover, details[open] summary {background:#edf4ef}
+summary::before {content:""; width:7px; height:7px; border-right:2px solid var(--quiet); border-bottom:2px solid var(--quiet); transform:rotate(-45deg); margin-left:2px}
+details[open] summary::before {transform: rotate(45deg)}
+.id {font-size:.97rem; font-weight:600}
+.id small {display:block; font-weight:400}
+.results {display:flex; flex-wrap:wrap; gap:8px 20px; justify-content:flex-end}
+.result {display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:.88rem}
+.result b {border-radius:3px; padding:4px 8px; font-weight:600}
+.result .pass {background:#daf1e7}
+.result .format {background:#ffebc3}
+.result .fail {background:#ffe5e5}
+.result .error {background:#eee5ff}
+details .scroll {margin:0 10px 18px}
+details table {font-size:.86rem}
+details td:last-child {white-space:normal; min-width:10rem; text-align:left}
+details th:last-child {text-align:left}
+footer {margin-top:42px; border-top:2px solid var(--ink); padding-top:14px; font-size:.9rem; color:var(--quiet)}
+footer p {max-width:100%; margin-top:5px}
+[hidden] {display:none !important}
+@media (max-width:720px) {
+  header {padding:14px 0; gap:6px}
+  section {margin-top:30px}
+  .measure {grid-template-columns:1fr; gap:7px}
+  .labels {gap:3px 14px; font-size:.88rem}
+  .labels strong {font-size:1rem}
+  .legend {gap:8px 16px}
+  table, tbody, tr, th, td {display:block}
+  thead {position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden}
+  th:first-child {background:#edf3ee; padding:.48rem .6rem}
+  td, details td:last-child {
+    white-space:normal; padding:.42rem .6rem; text-align:right;
+    display:flex; justify-content:space-between; gap:12px; align-items:baseline;
+  }
+  td::before {content:attr(data-label); color:var(--quiet); text-align:left; font-size:.86rem}
+  tr+tr {margin-top:12px}
+  details .scroll {margin:0 0 16px}
+  .scroll {overflow:visible}
+  .cases {padding-top:2px}
+  .measure, .labels, .result, .results {min-width:0}
+  summary {grid-template-columns:14px 1fr; gap:5px 10px; padding:12px 4px}
+  .results {grid-column:2; justify-content:flex-start; gap:5px 15px}
+  .result {font-size:.81rem}
+  .result b {padding:3px 6px}
+}
+@media print {
+  :root {font-size:12px; print-color-adjust:exact; -webkit-print-color-adjust:exact}
+  body {padding:0}
+  section {margin-top:24px}
+  .filters {display:none}
+  .scroll {overflow:visible}
+  .measure, details, tr {break-inside:avoid}
+  th,td {white-space:normal; padding:4px}
+}

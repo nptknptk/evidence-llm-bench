@@ -1,0 +1,159 @@
+:root {
+  --ink: #162e2a;
+  --dim: #516863;
+  --accent: #00674f;
+  --rule: #d3ddd7;
+  --soft: #e6f4eb;
+  --page: #f7f8f4;
+  color: var(--ink);
+  background: var(--page);
+  font: 16px/1.48 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+* {box-sizing: border-box}
+[hidden] {display: none !important}
+body, h1, h2, h3, p, dl, dd, blockquote {margin: 0}
+body {display: flex; min-height: 100vh; flex-direction: column; overflow-wrap: anywhere}
+main {flex: 1}
+.shell {width: min(1120px, 91%); margin-inline: auto}
+header {background: white; border-bottom: 1px solid var(--rule)}
+.top, .row, .brand, .tools, nav, .intro, footer {display: flex; align-items: center; gap: 16px}
+.row, footer, .intro {justify-content: space-between}
+.brand {font-size: 1.08rem; line-height: 1.25; gap: 10px; letter-spacing: -.025em}
+.brand svg {width: 25px; height: 25px; flex: none; fill: var(--accent)}
+.top {min-height: 74px; gap: clamp(24px, 6vw, 90px)}
+.tools {margin-left: auto}
+#connection {font-size: .86rem; color: var(--dim); display: inline-flex; gap: 8px; align-items: center}
+#connection::before {content: ""; width: 8px; height: 8px; border-radius: 50%; background: #928c80}
+#connection.ok::before {background: #16835d}
+#lang {width: auto; margin: 0; min-height: 36px; font-size: .86rem; padding: 5px 8px}
+nav {align-self: stretch; gap: 24px}
+button, select, input, textarea {font: inherit; color: inherit; border-radius: 7px}
+button, select {cursor: pointer}
+button {border: none; padding: 0; background: none; font-weight: 600}
+button:disabled, select:disabled, input:disabled {opacity: .56; cursor: default}
+:focus-visible {outline: 3px solid #1974b4; outline-offset: 3px}
+nav button {height: 100%; color: var(--dim); font-size: .95rem; position: relative; border-radius: 0}
+nav button[aria-pressed=true] {color: var(--accent)}
+nav button[aria-pressed=true]::after {
+  content: ""; height: 3px; position: absolute; inset: auto 0 -1px; background: currentColor;
+}
+.intro {margin: 50px 0 34px; align-items: flex-start}
+.intro button {flex: none; margin-top: 6px}
+h1 {font-size: clamp(2rem, 3.8vw, 2.85rem); line-height: 1.14; letter-spacing: -.042em; font-weight: 670}
+h2 {font-size: 1.22rem; letter-spacing: -.025em; font-weight: 650}
+h3 {font-size: 1.03rem; font-weight: 650}
+p {color: var(--dim); margin-top: 9px; max-width: 70ch}
+small, .note, footer {font-size: .87rem; color: var(--dim)}
+.columns {display: grid; grid-template-columns: minmax(0, .91fr) minmax(0, 1.09fr); gap: clamp(30px, 6vw, 78px)}
+.doc-columns {grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr)}
+.columns > * {min-width: 0}
+.columns > :nth-child(2) {padding-top: 22px}
+.sheet {align-self: start; padding: 26px; border: 1px solid var(--rule); border-radius: 14px; background: white}
+.link {color: var(--accent); font-size: .91rem; min-height: 34px}
+.link:hover:not(:disabled) {text-decoration: underline; text-underline-offset: 3px}
+.secondary, .primary {padding: 11px 16px; font-size: .96rem}
+.secondary {border: 1px solid #adc1b7; background: white}
+.secondary:hover:not(:disabled) {background: var(--soft)}
+.primary {background: var(--accent); color: white; width: 100%; margin-top: 22px; min-height: 47px}
+.primary:hover:not(:disabled) {background: #004e3c}
+#request-count {text-align: center; margin: 10px 0 0}
+.choices {margin: 18px 0 22px; display: grid; gap: 8px; max-height: 340px; overflow-y: auto}
+.choice {padding: 12px 14px; display: flex; align-items: center; gap: 13px; border: 1px solid var(--rule); border-radius: 8px; cursor: pointer}
+.choice:has(input:checked) {background: var(--soft); border-color: #69a48b}
+.choice:hover {border-color: var(--accent)}
+.choice input {accent-color: var(--accent); width: 18px; height: 18px; flex-shrink: 0; margin: 0}
+.retry {display: flex; align-items: flex-start; gap: 9px; color: var(--dim); font-size: .88rem; font-weight: 400; cursor: pointer}
+.retry input {accent-color: var(--accent); width: 16px; height: 16px; margin: 2px 0 0; flex: none}
+#compare .retry {margin-top: 16px}
+#doc-options {margin-top: 6px}
+#doc-options summary {cursor: pointer; font-size: .9rem; font-weight: 600; padding-block: 7px}
+#doc-options small {font-weight: 400}
+#doc-options .retry {margin-top: 10px}
+.token-limit {display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; color: var(--dim); font-size: .88rem; font-weight: 400}
+.token-limit input[type=number] {margin: 0; width: 7rem; flex: none; font-variant-numeric: tabular-nums}
+.choice span {flex: 1; min-width: 0}
+.choice small {display: block; font-weight: 400}
+#inventory-note {margin: -4px 0 18px}
+.fields {display: grid; gap: 16px; grid-template-columns: minmax(0, 2fr) minmax(110px, 1fr)}
+.doc-columns .fields {grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end}
+#doc-refresh {font-size: .83rem; min-height: 28px}
+label {display: block; font-size: .94rem; font-weight: 600; min-width: 0}
+select, textarea, input:not([type=checkbox]) {
+  display: block; width: 100%; background: white; margin-top: 7px; padding: 10px 12px;
+  min-height: 44px; border: 1px solid #b6c8c0; font-size: 1rem; font-weight: 400;
+}
+input::placeholder, textarea::placeholder {color: #65756e}
+.stats {display: grid; grid-template-columns: .9fr 1fr 1.25fr; gap: 14px; padding: 22px 0; margin: 20px 0 28px; border-block: 1px solid var(--rule)}
+.stats div {display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 4px}
+.stats dd {font-size: 2rem; line-height: 1.12; font-weight: 600; letter-spacing: -.035em}
+.stats dt {font-size: .88rem; color: var(--dim)}
+#limits, #reading {margin-top: 22px}
+#progress-box {padding: 22px 0 9px}
+progress {accent-color: var(--accent); margin: 8px 0 0; width: 100%; height: 10px; display: block}
+#count {flex: none}
+#results article {border-top: 1px solid var(--rule); margin-top: 16px; padding-top: 18px}
+#results .stats {margin: 0; padding: 12px 0; border: 0}
+#results dd {font-size: 1.37rem}
+#results article .note {margin-top: 0}
+form > label, .sources-heading {margin-top: 17px}
+#sources label {font-weight: 500; color: var(--dim); font-size: .86rem; flex: 1}
+#sources > div {margin: 6px 0 10px}
+textarea {min-height: 140px; resize: vertical; color: var(--ink)}
+#instruction {field-sizing: content; min-height: 46px; max-height: 12rem}
+#notice, #outcome, #absence-warning {border: 1px solid #e6d4ae; background: #fff7e6; border-radius: 8px; color: #70430d; padding: 12px 16px; margin-top: 20px}
+#notice {white-space: pre-line}
+#answer {border-top: 1px solid var(--rule); padding-top: 18px; margin-top: 15px}
+#answer h3 {margin-top: 16px}
+.value {font-weight: 640; letter-spacing: -.028em; font-size: 2rem; color: var(--accent); margin: 0 0 12px; white-space: pre-wrap}
+blockquote {margin-top: 18px; white-space: pre-wrap; font-size: 1.05rem}
+mark {color: var(--ink); background: #f5e49f}
+footer {padding: 19px 0 26px; border-top: 1px solid var(--rule); margin-top: 54px}
+footer small {flex: none}
+@media (min-width: 851px) {
+  #document .intro {margin: 30px 0 24px}
+  .doc-columns .sheet {padding: 22px 26px}
+  form > label, .sources-heading {margin-top: 12px}
+  #sources textarea {min-height: 115px}
+  #extract {margin-top: 14px}
+}
+@media (min-width: 851px) and (max-height: 840px) {
+  .top {min-height: 60px}
+  #document .intro {margin: 16px 0}
+  #document .intro p {margin-top: 5px}
+  #doc-title {font-size: 2rem}
+  .doc-columns .sheet {padding-block: 16px}
+  form > label, .sources-heading {margin-top: 8px}
+  #sources > div {margin: 3px 0 4px}
+  #sources textarea {height: 120px}
+  #doc-options {margin-top: 2px}
+  #extract {margin-top: 8px}
+}
+@media (max-width: 850px) {
+  .columns {grid-template-columns: 1fr; gap: 24px}
+  .columns > :nth-child(2) {padding-top: 0}
+  .shell {max-width: 680px}
+  .top {display: grid; grid-template-columns: 1fr auto; gap: 7px; padding-top: 15px}
+  nav {grid-row: 2; grid-column: 1 / -1; height: 46px}
+  .intro {margin: 28px 0}
+  .sheet {padding: 20px}
+  footer {margin-top: 32px}
+}
+@media (max-width: 540px) {
+  .intro, footer {flex-direction: column; align-items: flex-start; gap: 8px}
+  .fields, .doc-columns .fields {grid-template-columns: 1fr; gap: 12px}
+  .brand {font-size: .94rem; gap: 6px}
+  .brand svg {width: 20px}
+  .tools {gap: 9px}
+  .row {gap: 9px; flex-wrap: wrap}
+  .stats {gap: 10px}
+  .stats dd {font-size: 1.7rem}
+  .stats dt {font-size: .8rem}
+  .choice {padding: 9px}
+  .sheet {padding: 16px}
+  #connection {font-size: .78rem}
+}
+@media (max-width: 395px) {
+  #connection {font-size: 0; gap: 0}
+  #connection::before {width: 10px; height: 10px}
+}
